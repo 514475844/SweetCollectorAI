@@ -130,12 +130,16 @@ def test_en2zh_splits_multi_candidates():
     assert "festival" in EN2ZH and "holiday" in EN2ZH
 
 
-# ── clip 降级只针对后端错误 ────────────────────────────────────────────
+# ── clip 运行时降级：无条件（V0.0.79 推翻"只认后端错误"方案）──────────
 def test_clip_backend_error_discrimination():
-    from media_resource_manager.classify.clip_onnx import ClipONNX
-    is_err = ClipONNX._is_backend_error
-    assert is_err(RuntimeError("MatMulIntegerToFloat 8007000E")) is True
-    assert is_err(RuntimeError("DML provider not supported")) is True
-    # batch/shape 类问题不该触发永久降级
-    assert is_err(ValueError("shape mismatch: got [1,3,224,224]")) is False
-    assert is_err(RuntimeError("input batch size differs")) is False
+    """曾要求只降级带关键词的后端错、其余抛回。真机打脸：DML 失败形态是
+    UnicodeDecodeError 这类怪异常，被抛回后掉进 batch 回退 → 503MB 零图
+    → MemoryError → 每张 11.7 秒全批空转。故恢复无条件降级。"""
+    import inspect
+    from media_resource_manager.classify import clip_onnx
+    src = inspect.getsource(clip_onnx.ClipONNX._run)
+    assert "_is_backend_error" not in src, \
+        "不许再用关键词挑错误——怪异常漏判的代价是整批白扫"
+    assert "永久降级 CPU" in src, "运行时失败必须无条件换 CPU"
+    assert not hasattr(clip_onnx.ClipONNX, "_is_backend_error"), \
+        "判别函数已废除，留着只会误导后人"

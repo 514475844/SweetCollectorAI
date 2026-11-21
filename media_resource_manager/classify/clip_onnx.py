@@ -158,10 +158,18 @@ class ClipONNX:
         """sess.run 统一入口（**持 _run_lock**）：运行时失败也自动降级 CPU。
 
         建会话成功 ≠ 跑得动。量化 CLIP 的 MatMulIntegerToFloat 等算子在
-        DirectML 上会话能建、每张图执行才报 8007000E（实测 V0.0.77 真机
-        1000 张扫描 0 词、每 12 秒一条错误日志）。这种错重试也没用，
-        所以第一次撞上就直接永久重建为 CPU 会话（小模型 CPU 本就更快，
-        大模型慢一点也比全批白扫强），并记住不再回头。
+        DirectML 上会话能建、每张图执行才报错（实测 V0.0.77 真机 1000 张
+        扫描 0 词、每 12 秒一条错误日志）。这种错重试也没用，所以第一次
+        撞上就直接永久重建为 CPU 会话（小模型 CPU 本就更快，大模型慢一点
+        也比全批白扫强），并记住不再回头。
+
+        V0.0.79 重要教训：曾尝试「只把带 MatMulInteger/8007000E 关键词的
+        错当后端故障、其余原样抛回」（怕 batch 不一致被误降级）。真机打脸：
+        DML 在这台机器上的失败形态是 UnicodeDecodeError 这种怪异常（错误
+        消息本身解码不了），被误判成输入问题后掉进 batch 回退老写法 →
+        一次开 503MB 零图 → MemoryError → 每张 11.7 秒且 0 词，全库空转。
+        因此恢复**无条件降级**：非 CPU 会话抛任何运行时异常都换 CPU 重跑
+        同一份输入——CPU 侧 batch=1 占位图本来就合法，回退分支不再触发。
         ⚠ 所有 sess.run 必须且只能经由这里 —— 调用方不要再自己包锁。
         """
         with self._run_lock:
@@ -170,11 +178,6 @@ class ClipONNX:
             except Exception as e:
                 if self.provider == "CPUExecutionProvider":
                     raise        # 已是 CPU，没得退，如实抛
-                # 只把「后端执行不了」的错误当降级信号。形状/batch/类型这类
-                # 输入问题换到 CPU 照样报错，不该白白把整个会话永久降级——
-                # 那种错要原样抛回给 encode_text 的 batch 回退分支自己处理。
-                if not self._is_backend_error(e):
-                    raise
                 LOG.warning("AI 后端 %s 运行时失败（%s），本会话永久降级 CPU",
                             self.provider, type(e).__name__)
                 self.sess = self._ort.InferenceSession(
@@ -182,24 +185,6 @@ class ClipONNX:
                     providers=["CPUExecutionProvider"])
                 self.provider = "CPUExecutionProvider"
                 return self.sess.run(None, feeds)
-
-    @staticmethod
-    def _is_backend_error(e: Exception) -> bool:
-        """区分「DML 后端的算子/设备错误」与「输入形状/类型错误」。
-
-        真机实测量化 CLIP 在 DirectML 上报的是 RuntimeError，消息里带
-        MatMulIntegerToFloat / 8007000E / DML 之类关键词。用关键词 + 异常
-        类型双判：宁可保守地不降级（交给上层回退/报错），也不要把 batch
-        不一致这种可回退的输入问题误判成后端故障（那会污染缓存会话）。
-        """
-        text = f"{type(e).__name__} {e}".lower()
-        keys = ("matmulinteger", "8007000e", "dml", "directml",
-                "not implemented", "unsupported", "device", "provider",
-                "out of memory", "bad_alloc", "allocate")
-        if any(k in text for k in keys):
-            return True
-        # onnxruntime 的执行异常类型
-        return type(e).__name__ in ("OrtRunError", "OnnxRuntimeException")
 
     @staticmethod
     def _pick_providers(ort, gpu: bool = True,
