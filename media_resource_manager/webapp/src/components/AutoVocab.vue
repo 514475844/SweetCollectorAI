@@ -210,7 +210,7 @@ onUnmounted(() => clearTimeout(pollTimer))
       <div class="words">
         <div v-for="w in words" :key="w.word" class="word" :class="{ yes: votes[w.word] === 1, no: votes[w.word] === -1 }" @click="vote(w.word, votes[w.word] === 1 ? 0 : 1)">
           <div class="winfo">
-            <b>{{ w.word }}</b>
+            <b :title="w.word">{{ w.text || w.word }}</b>
             <small class="muted">命中 {{ w.hits }} 张</small>
           </div>
           <div class="vote">

@@ -231,6 +231,16 @@ def label_text(tag: str, lang: str = None) -> str:
         if k.startswith(en + " "):
             rest = k[len(en) + 1:]
             return _COMPOSITE_FIX.get(en, cn) + label_text(rest, lang)
+    # V0.0.80：TAG_CN 只 140 来条，AI 造词/口味库的英文词大多不在里面。
+    # 兜底查中英互译词典（EN2ZH 专收视觉词，值就是中文界面名），
+    # 让「界面上显示的词尽量是中文」。查不到才原样返回。
+    try:
+        from .classify.labels_zh import EN2ZH
+        zh = EN2ZH.get(k) or EN2ZH.get(t.lower())
+        if zh and any("\u4e00" <= ch <= "\u9fff" for ch in str(zh)):
+            return str(zh)
+    except Exception:  # noqa: BLE001  词典坏了不能连累取词
+        pass
     return t
 
 

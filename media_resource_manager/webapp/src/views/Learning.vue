@@ -291,8 +291,8 @@ useShellRefresh(() => { load(); loadFb(); loadTerms() })
       </p>
       <div class="tw" v-if="(compare.novel_words || []).length">
         <div class="tr th nrow"><span>全新词（示例，按词频排序）</span></div>
-        <div v-for="w in compare.novel_words.slice(0, 12)" :key="w" class="tr nrow">
-          <span class="w">{{ w }}</span>
+        <div v-for="(w, i) in compare.novel_words.slice(0, 12)" :key="w" class="tr nrow">
+          <span class="w">{{ (compare.novel_words_zh || [])[i] || w }}</span>
         </div>
       </div>
     </div>
@@ -301,11 +301,11 @@ useShellRefresh(() => { load(); loadFb(); loadTerms() })
       <div class="thead">
         <h3>当前采集所用目标词与排除词<span class="muted small">（下载前按此筛选）</span></h3>
       </div>
-      <p class="small"><b>目标词：</b>{{ (terms.want || []).length ? terms.want.join('、') : '暂无（导入原有图库或手工添加后出现）' }}</p>
-      <p v-if="(terms.learned || []).length" class="small muted">其中学到的：{{ terms.learned.join('、') }}</p>
-      <p class="small"><b>排除词：</b>{{ (terms.avoid || []).length ? terms.avoid.join('、') : '暂无' }}</p>
-      <p v-if="(terms.soft_avoid || []).length" class="small muted">
-        观察期（判退 1 次，仅进入待审核）：{{ terms.soft_avoid.join('、') }}
+      <p class="small"><b>目标词：</b>{{ (terms.want_zh || terms.want || []).length ? (terms.want_zh || terms.want).join('、') : '暂无（导入原有图库或手工添加后出现）' }}</p>
+      <p v-if="(terms.learned_zh || terms.learned || []).length" class="small muted">其中学到的：{{ (terms.learned_zh || terms.learned).join('、') }}</p>
+      <p class="small"><b>排除词：</b>{{ (terms.avoid_zh || terms.avoid || []).length ? (terms.avoid_zh || terms.avoid).join('、') : '暂无' }}</p>
+      <p v-if="(terms.soft_avoid_zh || terms.soft_avoid || []).length" class="small muted">
+        观察期（判退 1 次，仅进入待审核）：{{ (terms.soft_avoid_zh || terms.soft_avoid).join('、') }}
       </p>
       <div class="addrow">
         <input v-model="newTerm" type="text" placeholder="手工添加目标词"
@@ -335,7 +335,7 @@ useShellRefresh(() => { load(); loadFb(); loadTerms() })
       <div class="tw">
         <div class="tr fbrow fbth"><span>词</span><span>判退次数</span><span>当前处置</span><span></span></div>
         <div v-for="x in fb" :key="x.word" class="tr fbrow">
-          <span class="w" :title="x.word">{{ x.word }}</span>
+          <span class="w" :title="x.word">{{ x.text || x.word }}</span>
           <span class="num">{{ x.hits }}</span>
           <span class="small" :class="x.hard ? 'neg' : 'muted'">{{ x.hard ? '下载前拦截' : '待审核复核' }}</span>
           <button class="btn sm ghost" :disabled="fbBusy" @click="delFb(x)"><Icon name="trash" :size="13" />删除</button>

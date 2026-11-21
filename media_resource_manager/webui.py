@@ -6820,18 +6820,39 @@ class _Handler(BaseHTTPRequestHandler):
             note = "只测了前 8 个（代理太多，一次全测要等很久）"
         return {"ok": True, "items": out, "note": note}
 
+    def _zh_names(self, words) -> list:
+        """V0.0.80：给一批词生成「界面显示名」（英文→中文，查不到原样）。
+
+        ⚠ 只用于展示：操作（删除/勾选/比对）仍以原始词为 key，
+        存库、找图、AI 比对全走原词，显示层换语言不影响数据。
+        """
+        try:
+            from .i18n import label_text
+            return [label_text(str(w)) for w in words or []]
+        except Exception:  # noqa: BLE001 取词失败退回原词，绝不拦端点
+            return [str(w) for w in words or []]
+
     def _api_find_terms(self):
         """V0.0.6：给网页建任务表单用的全局词表（学到的词 + 全局别找的词）。
 
         和桌面端 ``find_terms.global_terms`` 同一个函数，不另写一套口径。
+        V0.0.80 起额外给 ``*_zh`` 显示名（界面显示中文，操作仍用原词）。
         """
         try:
             from . import find_terms as _ft
             t = _ft.global_terms(self.db, self.cfg)
-            return {"ok": True, "want": list(t.want),
-                    "avoid": list(t.avoid), "learned": list(t.learned),
-                    "soft_avoid": list(getattr(t, "soft_avoid", [])),
-                    "avoid_feedback": list(getattr(t, "avoid_feedback", []))}
+            want = list(t.want)
+            avoid = list(t.avoid)
+            learned = list(t.learned)
+            soft = list(getattr(t, "soft_avoid", []))
+            return {"ok": True, "want": want,
+                    "avoid": avoid, "learned": learned,
+                    "soft_avoid": soft,
+                    "avoid_feedback": list(getattr(t, "avoid_feedback", [])),
+                    "want_zh": self._zh_names(want),
+                    "avoid_zh": self._zh_names(avoid),
+                    "learned_zh": self._zh_names(learned),
+                    "soft_avoid_zh": self._zh_names(soft)}
         except Exception as e:
             return {"ok": False, "error": str(e), "want": [], "avoid": [],
                     "learned": [], "soft_avoid": [], "avoid_feedback": []}
@@ -6840,7 +6861,11 @@ class _Handler(BaseHTTPRequestHandler):
     def _api_feedback(self):
         try:
             from . import feedback as fb
-            return {"ok": True, "items": fb.list_all(self.db),
+            items = fb.list_all(self.db)
+            # V0.0.80：看板显示中文（word 仍是操作 key，text 只供展示）
+            for it in items:
+                it["text"] = self._zh_names([it.get("word", "")])[0]
+            return {"ok": True, "items": items,
                     "hard_hits": fb.HARD_HITS,
                     # V0.0.56：影子模式状态给前端显示。默认 True=学到的词只
                     # 送审核不硬拦；用户可在设置里关掉恢复自动硬拦。
@@ -6955,6 +6980,20 @@ class _Handler(BaseHTTPRequestHandler):
             return {"ok": True, "message": "已请求停止：当前这张图扫完就停，成果自动保留"}
         return {"ok": False, "error": "该作业已结束或不存在"}
 
+    def _zh_compare(self, cmp: dict) -> dict:
+        """V0.0.80：给学习看板的对比数据补中文显示名（原词仍是 key）。"""
+        try:
+            cmp = dict(cmp or {})
+            ai = dict(cmp.get("ai_scan") or {})
+            ai["top"] = [{**w, "text": self._zh_names([w.get("word", "")])[0]}
+                         for w in (ai.get("top") or [])]
+            cmp["ai_scan"] = ai
+            nw = cmp.get("novel_words") or []
+            cmp["novel_words_zh"] = self._zh_names(nw)
+        except Exception:  # noqa: BLE001 展示层失败不影响主数据
+            pass
+        return cmp
+
     def _api_autovocab_last(self):
         """GET /api/autovocab/last → 最近一次扫描成果（含中途停止的半截）。"""
         from . import auto_vocab as av
@@ -6962,6 +7001,9 @@ class _Handler(BaseHTTPRequestHandler):
         if not last:
             return {"ok": True, "found": False}
         words = last.get("words") or []
+        # V0.0.80：候选词带中文显示名（word 仍是勾选/入库的 key）
+        words = [{**w, "text": self._zh_names([w.get("word", "")])[0]}
+                 for w in words]
         return {"ok": True, "found": True,
                 "method": last.get("method"), "amount": "",
                 "scanned": last.get("scanned"), "total": last.get("total"),
@@ -6969,7 +7011,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "partial": bool(last.get("partial")),
                 "ts": last.get("ts"),
                 "words": words,
-                "compare": av.compare_stats(self.db)}
+                "compare": self._zh_compare(av.compare_stats(self.db))}
 
     def _api_autovocab_apply(self, body):
         """把用户勾选的词写进口味库（正权/负权）。"""
@@ -7008,7 +7050,8 @@ class _Handler(BaseHTTPRequestHandler):
             from .repo import get_preferences
 
             prefs = get_preferences(self.db)
-            items = [{"name": k, "value": round(float(v), 4)}
+            items = [{"name": k, "text": label_text(str(k)),
+                      "value": round(float(v), 4)}
                      for k, v in sorted(prefs.items(),
                                         key=lambda kv: -abs(kv[1]))]
             st = LS.collect(self.db)
@@ -7044,7 +7087,7 @@ class _Handler(BaseHTTPRequestHandler):
             # V0.0.76：两种学习法的实时对比（标签统计 vs AI 扫图造词）
             try:
                 from . import auto_vocab as av
-                compare = av.compare_stats(self.db)
+                compare = self._zh_compare(av.compare_stats(self.db))
             except Exception:
                 compare = None
             return {"ok": True, "items": items, "stats": st,

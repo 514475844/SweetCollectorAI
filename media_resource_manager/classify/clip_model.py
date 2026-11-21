@@ -73,11 +73,18 @@ def clip_promptize(label: str) -> str:
 
     已经是完整句子的原样送；裸词/缩写套 CLIP 官方模板。
     中文原样送 —— 加英文前缀会把语义带偏（中英桥接由 labels_zh 负责）。
+
+    V0.0.80 说明（为什么不在这里翻译中文）：「用户填的中文进 AI 变英文」
+    这件事由 ``expand_labels`` 在**词表展开**阶段完成——填「白丝」，送进
+    CLIP 的标签是 ["白丝","white stockings","white pantyhose"]，英文候选
+    才是真正打分的项。若在这里再把中文也译成英文，中文原词就会和它的
+    英文候选拼成**同一句 prompt**，两条同分、按原词聚合时命中翻倍
+    （词库扫描实测会虚高）。故中文一律原样送，翻译只发生在 expand_labels。
     """
     s = (label or "").strip()
     if not s:
         return s
-    # 含 CJK 就原样，别乱加英文前缀
+    # 含 CJK 就原样，别乱加英文前缀（英文候选已由 expand_labels 并送）
     if any("一" <= ch <= "鿿" for ch in s):
         return s
     low = s.lower()

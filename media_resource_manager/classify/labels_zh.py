@@ -510,6 +510,103 @@ EN2ZH.update({
     "yellow": "黄色",
 })
 
+# V0.0.80：BLIP 自由造词会冒出大量不在 ZH2EN 派生表里的英文词
+# （blonde/couch/tits…）。这些词进口味库后界面直接显示英文，用户看不懂。
+# 这里补一张「英文→中文」显示兜底表（只喂 label_text，不参与 CLIP 打分，
+# 所以允许口语化、允许一词多译取最贴切的）。动词/代词等噪声也尽量给译名，
+# 实在无意义的（乱码 rse 之类）不收录，保持原样即可。
+EN2ZH.update({
+    # 人物 / 身体
+    "blonde": "金发", "blond": "金发", "brunette": "黑发",
+    "redhead": "红发", "asian": "亚洲人", "women": "女人",
+    "woman": "女人", "man": "男人", "men": "男人", "guy": "男人",
+    "guys": "男人", "lady": "女士", "girls": "女孩", "girl": "女孩",
+    "japanese": "日本", "person": "人物", "people": "人物",
+    "breast": "胸", "breasts": "胸", "tits": "胸", "chest": "胸",
+    "ass": "臀", "butt": "臀", "thigh": "大腿", "arm": "手臂",
+    "hand": "手", "hands": "手", "finger": "手指", "fingers": "手指",
+    "mouth": "嘴", "neck": "颈", "ears": "耳朵", "head": "头",
+    "hair": "头发", "nails": "指甲", "shoulder": "肩", "stomach": "腹部",
+    "knees": "膝盖", "lap": "大腿", "sole": "脚底", "feet": "脚",
+    "pussy": "私处", "dick": "阳具", "body": "身体",
+    # 服装 / 内衣
+    "naked": "裸体", "nude": "裸体", "underwear": "内衣",
+    "panties": "内裤", "thong": "丁字裤", "bra": "胸罩",
+    "lingerie": "情趣内衣", "linger": "内衣", "stockings": "丝袜",
+    "socks": "袜子", "sock": "袜子", "outfit": "服装", "clothes": "服装",
+    "dress": "裙子", "dresses": "裙子", "robe": "睡袍", "uniform": "制服",
+    "uniforms": "制服", "kimono": "和服", "costume": "服装",
+    "veil": "头纱", "lace": "蕾丝", "lacy": "蕾丝", "leather": "皮革",
+    "fur": "毛皮", "furry": "毛绒", "leopard": "豹纹", "striped": "条纹",
+    "floral": "碎花", "polka": "波点", "plaid": "格子", "denim": "牛仔",
+    "print": "印花", "dot": "圆点", "hood": "连帽", "bow": "蝴蝶结",
+    "collar": "领口", "belt": "腰带", "tie": "领带", "glove": "手套",
+    "heels": "高跟鞋", "wig": "假发", "harness": "束带",
+    "tattoo": "纹身", "tattoos": "纹身", "military": "军装",
+    "secretary": "秘书", "officer": "警官", "teacher": "老师",
+    "bride": "新娘", "boyfriend": "男友", "husband": "丈夫",
+    "couple": "情侣", "group": "群体",
+    # 场景 / 家具 / 物
+    "couch": "沙发", "floor": "地板", "table": "桌子", "room": "房间",
+    "wall": "墙", "net": "网", "nets": "网", "bench": "长凳",
+    "stool": "凳子", "pillow": "枕头", "blanket": "毯子", "rug": "地毯",
+    "bed": "床", "sheet": "床单", "chair": "椅子", "desk": "书桌",
+    "shower": "淋浴", "bath": "浴缸", "tub": "浴缸", "pool": "泳池",
+    "water": "水", "wooden": "木质", "rock": "石头", "stone": "石头",
+    "fireplace": "壁炉", "staircase": "楼梯", "stair": "楼梯",
+    "stairs": "楼梯", "doorway": "门口", "counter": "台面",
+    "glass": "玻璃", "surface": "台面", "machine": "机器",
+    "television": "电视", "refrigerator": "冰箱", "stove": "炉灶",
+    "slide": "滑梯", "playground": "游乐场", "swing": "秋千",
+    "marble": "大理石", "brick": "砖墙", "porch": "门廊", "deck": "甲板",
+    "board": "板", "gun": "枪", "knife": "刀", "scissors": "剪刀",
+    "tooth": "牙齿", "brush": "刷子", "remote": "遥控器",
+    "cigarette": "烟", "purse": "手提包", "suitcase": "行李箱",
+    "teddy": "泰迪熊", "doll": "玩偶", "animal": "动物",
+    "banana": "香蕉", "bamboo": "竹子", "grass": "草地",
+    "sword": "剑", "pearl": "珍珠", "pearls": "珍珠", "ring": "戒指",
+    "watches": "手表", "police": "警察", "lab": "实验室",
+    "object": "物体", "bedroom": "卧室", "office": "办公室",
+    "hotel": "酒店", "salon": "沙龙", "outside": "户外",
+    "woods": "树林", "carpet": "地毯", "dresser": "梳妆台",
+    "control": "控制台", "cell": "手机", "bean": "豆子",
+    "boobs": "胸", "milf": "熟女", "tube": "管子",
+    # 动作 / 姿态
+    "sex": "性", "fucking": "做爱", "fucked": "做爱", "fuck": "做爱",
+    "sucking": "口交", "blow": "吹", "kissing": "亲吻",
+    "touching": "抚摸", "licking": "舔", "spreading": "张开",
+    "spread": "张开", "bending": "弯腰", "crossed": "交叉",
+    "tied": "捆绑", "kneeling": "跪姿", "leaning": "倚靠",
+    "sitting": "坐姿", "standing": "站姿", "lying": "躺姿",
+    "riding": "骑乘", "posing": "摆姿势", "poses": "姿势",
+    "pose": "姿势", "pair": "一对", "piece": "一件",
+    "getting": "获得", "playing": "玩耍", "having": "拥有",
+    "showing": "展示", "shows": "展示", "giving": "给予",
+    "taking": "拿着", "putting": "放置", "cutting": "剪切",
+    "washing": "清洗", "eating": "吃东西", "talking": "说话",
+    "doing": "正在", "done": "完成", "using": "使用",
+    "living": "生活", "reflection": "倒影", "someone": "某人",
+    "another": "另一个", "self": "自我", "herself": "她自己",
+    "together": "一起", "trick": "把戏", "massage": "按摩",
+    "bathing": "沐浴", "patient": "病人", "stuffed": "填充",
+    "shaved": "剃毛", "covered": "覆盖",
+    # 形容词
+    "wet": "湿身", "tight": "紧身", "hairy": "多毛", "huge": "巨大",
+    "plump": "丰满", "colorful": "彩色",
+    # V0.0.80 二批：真库口味词复扫后剩余的可译项
+    "barrel": "桶", "bent": "弯曲", "boo": "嘘", "claus": "圣诞老人",
+    "santa": "圣诞老人", "cock": "阳具", "dil": "假阳具", "cube": "方块",
+    "cup": "杯子", "feather": "羽毛", "fence": "栅栏", "friend": "朋友",
+    "gets": "获得", "gold": "金色", "ground": "地面", "hole": "洞",
+    "jk": "JK制服", "late": "晚", "ledge": "壁架", "little": "小",
+    "mani": "美甲", "mat": "垫子", "mil": "熟女", "mint": "薄荷",
+    "pan": "锅", "pants": "长裤", "plays": "玩耍", "rope": "绳子",
+    "silver": "银色", "step": "台阶", "sucks": "吸", "towel": "毛巾",
+    "tread": "胎纹", "zebra": "斑马", "kim": "和服", "ono": "和服",
+    "rse": "反向", "rter": "转换器", "santa claus": "圣诞老人",
+    "long legs": "长腿", "white hair": "白发",
+})
+
 _CJK = re.compile(r"[\u4e00-\u9fff]")
 
 
