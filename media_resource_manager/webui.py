@@ -2175,6 +2175,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(self._api_autovocab_job(u))
             if path == "/api/autovocab/last":
                 return self._json(self._api_autovocab_last())
+            if path == "/api/autovocab/levels-enabled":
+                return self._json(self._api_autovocab_levels_enabled(None))
             # V0.0.6：网页建任务表单顶部要显示「这回按什么词去找图」，
             # 与桌面端同一张词表（手填的 + 从导入图库学到的）。
             if path == "/api/find-terms":
@@ -2686,6 +2688,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(self._api_autovocab_cancel(self._body()))
             if path == "/api/autovocab/apply":
                 return self._json(self._api_autovocab_apply(self._body()))
+            # V0.0.81：AI 造词自动分级开关（存 app_meta，独立路由）
+            if path == "/api/autovocab/levels-enabled":
+                return self._json(self._api_autovocab_levels_enabled(self._body() if method == "POST" else None))
             # ---- R232：立即备份 / 每日备份开关 / 导入偏好 ----
             # ⚠ 同样**逐个显式列出**（理由见本函数上面几组）。
             # ⚠ 「每日自动备份」开关刻意**不进** /api/settings/save 的白名单：
@@ -6945,8 +6950,19 @@ class _Handler(BaseHTTPRequestHandler):
                 except Exception:  # noqa: BLE001
                     LOG.exception("autovocab auto-apply failed")
                 res["applied"] = applied
+                # V0.0.81：按频率自动把 AI 词填进任务白名单分级（高频入一级、
+                # 中频二级、低频三级+严格）。只填已有入门票的任务，手填词不动。
+                graded = {"tasks": 0, "added": 0}
+                try:
+                    graded = av.auto_apply_levels(self.db, res)
+                except Exception:  # noqa: BLE001
+                    LOG.exception("autovocab auto-levels failed")
+                res["graded"] = graded
                 extra = (f"；已自动加入口味库 {applied.get('added', 0)} 个词"
                          f"（更新 {applied.get('updated', 0)}）")
+                if graded.get("enabled") and graded.get("added", 0) > 0:
+                    extra += (f"；自动分级 {graded['added']} 个词"
+                              f"到 {graded.get('tasks', 0)} 个任务")
                 # warning（降级提示）也当作结果带回去，前端照常显示候选词（可能为空）
                 if res.get("stopped"):
                     msg = f"已停止：扫了 {res.get('scanned', 0)} 张，说出 {len(res.get('words', []))} 个词" + extra
@@ -7012,6 +7028,13 @@ class _Handler(BaseHTTPRequestHandler):
                 "ts": last.get("ts"),
                 "words": words,
                 "compare": self._zh_compare(av.compare_stats(self.db))}
+
+    def _api_autovocab_levels_enabled(self, body):
+        """GET 读 / POST 写「AI 造词自动分级」开关。POST {enabled:bool}。"""
+        from . import auto_vocab as av
+        if body is not None and "enabled" in (body or {}):
+            av.set_auto_levels_enabled(self.db, bool(body.get("enabled")))
+        return {"ok": True, "enabled": av.auto_levels_enabled(self.db)}
 
     def _api_autovocab_apply(self, body):
         """把用户勾选的词写进口味库（正权/负权）。"""

@@ -622,6 +622,140 @@ def auto_apply_scan(db, result: dict | None = None) -> dict:
     return {"ok": True, "added": added, "updated": updated, "skipped": skipped}
 
 
+# ── V0.0.81：AI 造词自动分级入任务白名单 ────────────────────────────────
+# 频率→分级的默认映射（用户 2026-11-22 认可）：
+#   高频 → 一级（入场券，宽松，不挂严格）
+#   中频 → 二级（细分，不挂严格）
+#   低频 → 三级（细分，挂严格）
+# 只填「已有一级词」的任务：给从没分过级的空任务硬塞几百词会让判定变慢，
+# 而且没有入门票就挂严格违反 label_levels 的铁律（没有入门票不许严格乱杀）。
+#
+# ⚠ 频率分布是长尾（第一名几万次、尾巴几十次），用「占峰值比例」切会让
+#   九成词挤进三级 → 严格层几百词 → 几乎每张图都被判不命中。改用**排名分位**：
+#   按 hits 从高到低排序，前 15% 进一级、接着 25% 进二级、其余进三级，
+#   并给每层设词数上限。这样各层数量可控，严格层不会爆炸。
+AUTO_LV_L1_RATIO = 0.15     # 排名前 15% → 一级（入场券）
+AUTO_LV_L2_RATIO = 0.25     # 接下来的 25% → 二级；其余 → 三级
+AUTO_LV_L1_CAP = 40         # 一级最多 40 词（入门票太多等于没有门槛）
+AUTO_LV_L2_CAP = 60         # 二级最多 60 词
+AUTO_LV_L3_CAP = 120        # 三级最多 120 词（严格层必须可控）
+AUTO_LV_ENABLED = "auto_vocab_levels_enabled"   # app_meta 开关键
+
+
+def auto_levels_enabled(db) -> bool:
+    """自动分级开关。默认开——用户诉求就是"AI 造词自动分好级"。"""
+    try:
+        row = db.query("SELECT value FROM app_meta WHERE key=?",
+                       (AUTO_LV_ENABLED,))
+        if row:
+            return str(row[0]["value"] or "").strip().lower() not in (
+                "0", "false", "off", "no")
+    except Exception:
+        pass
+    return True
+
+
+def set_auto_levels_enabled(db, enabled: bool) -> None:
+    try:
+        db.execute("INSERT INTO app_meta(key,value) VALUES(?,?) "
+                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                   (AUTO_LV_ENABLED, "1" if enabled else "0"))
+    except Exception as e:  # noqa: BLE001
+        LOG.warning("写自动分级开关失败: %s", e)
+
+
+def _freq_to_level(rank: int, total: int) -> tuple[int, bool]:
+    """按命中次数排名（0=最高频）→ (第几级, 是否挂严格)。
+
+    用排名分位而非「占峰值比例」，避免长尾分布下九成词挤进严格层。
+    高频宽松（一级入场券）、低频严格（三级细分）。
+    """
+    if total <= 0:
+        return 1, False
+    pos = float(rank) / float(total)
+    if pos < AUTO_LV_L1_RATIO:
+        return 1, False          # 一级入场券，永不严格
+    if pos < AUTO_LV_L1_RATIO + AUTO_LV_L2_RATIO:
+        return 2, False          # 二级细分，不严格
+    return 3, True               # 三级细分，挂严格
+
+
+def auto_apply_levels(db, result: dict | None = None,
+                      task_id: int | None = None) -> dict:
+    """扫描完成后按频率把 AI 词自动填进任务的白名单分级。
+
+    规则：
+      · 只处理「已有一级词」的任务（有入门票才谈得上细分+严格）；
+      · 用户手填/导入的词（origin=user_typed/imported）所在的层不被动；
+      · 机器词按频率归级：高频一级、中频二级、低频三级（三级挂严格）；
+      · 同一词已在任一级则跳过（幂等，不重复堆词）；
+      · task_id 指定时只处理该任务，否则处理所有已分级的任务。
+    """
+    if not auto_levels_enabled(db):
+        return {"ok": True, "enabled": False, "tasks": 0, "added": 0}
+    result = result or last_scan(db) or {}
+    words = _words_of(result)
+    if not words:
+        return {"ok": True, "enabled": True, "tasks": 0, "added": 0}
+
+    usable = [(str(w.get("word") or "").strip(),
+               int(w.get("hits") or 0)) for w in words]
+    usable = [(w, h) for w, h in usable if w and h >= AUTO_MIN_HITS]
+    if not usable:
+        return {"ok": True, "enabled": True, "tasks": 0, "added": 0}
+    # 按 hits 从高到低排名（_words_of 的扫描结果一般已排序，这里再保一次）
+    usable.sort(key=lambda x: -x[1])
+    caps = {1: AUTO_LV_L1_CAP, 2: AUTO_LV_L2_CAP, 3: AUTO_LV_L3_CAP}
+
+    from . import label_levels as _lvl
+    from .repo import (PREF_ORIGIN_USER, PREF_ORIGIN_IMPORT, _pref_origin,
+                       list_tasks, get_task, save_task)
+    # 用户亲手表达过的词 = 手填白名单 + 手填/导入的口味词。这些词所在的
+    # 层级结构不自动改，避免机器覆盖人的明确意图。
+    protected = set()
+    state = _pref_state(db)
+    for k, (origin, _w) in state.items():
+        if origin in (PREF_ORIGIN_USER, PREF_ORIGIN_IMPORT):
+            protected.add(k)
+
+    tasks = ([get_task(db, int(task_id))] if task_id else list_tasks(db))
+    tasks = [t for t in tasks if t is not None]
+    touched = added = 0
+    for t in tasks:
+        levels = [list(x) for x in _lvl.levels_of(t)]
+        if not levels[0]:          # 没有入门票 → 跳过（铁律）
+            continue
+        stricts = list(_lvl.stricts_of(t))
+        have = {str(w).strip().lower() for lv in levels for w in lv}
+        # 每层已有词数 + 本次上限 = 还能塞多少（限制严格层规模，防误杀）
+        room = {lv: max(0, caps[lv] - len(levels[lv - 1])) if lv <= len(levels)
+                else caps[lv] for lv in caps}
+        changed = False
+        for rank, (word, hits) in enumerate(usable):
+            key = word.strip().lower()
+            if key in protected or key in have:
+                continue
+            level, strict = _freq_to_level(rank, len(usable))
+            if room.get(level, 0) <= 0:
+                continue                    # 该层满了，跳过（不往别的层硬塞）
+            while len(levels) < level:
+                levels.append([])
+            levels[level - 1].append(word)
+            room[level] -= 1
+            have.add(key)
+            changed = True
+            added += 1
+            if strict and len(stricts) < level:
+                stricts = stricts + [False] * (level - len(stricts))
+            if strict and level - 1 < len(stricts):
+                stricts[level - 1] = True
+        if changed:
+            _lvl.apply_levels(t, levels, stricts)
+            save_task(db, t)
+            touched += 1
+    return {"ok": True, "enabled": True, "tasks": touched, "added": added}
+
+
 def _pref_state(db) -> dict:
     """读当前口味库：{小写词: (origin, weight)}。单次查询，避免逐词查库。"""
     out: dict = {}
