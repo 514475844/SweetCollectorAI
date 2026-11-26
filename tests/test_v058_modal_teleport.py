@@ -23,7 +23,8 @@ _CASES = [
     ("components/Onboarding.vue", "class=\"mask\"", 1),
     ("components/ShortcutsDialog.vue", "class=\"mask\"", 1),
     ("components/FolderPicker.vue", "class=\"fp-mask\"", 1),
-    ("App.vue", "class=\"quit-mask\"", 1),
+    # V0.0.83：退出按钮/遮罩从 App.vue 状态栏迁到设置页底部。
+    ("views/Settings.vue", "class=\"quit-mask\"", 1),
 ]
 
 

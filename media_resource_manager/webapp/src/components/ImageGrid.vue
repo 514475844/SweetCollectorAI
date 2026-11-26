@@ -663,16 +663,37 @@ function zoomSet(z) {
   lbZoom.value = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number(z) || 1))
   if (lbZoom.value <= 1) lbPan.value = { x: 0, y: 0 }   // 回到适应窗口就归位
 }
+let lbDragged = false   // 本次按下是否真的移动过（用于吞掉拖动结束的那次 click）
+
 function onDragStart(e) {
   if (lbZoom.value <= 1) return
+  // 关键：拦住浏览器原生拖图。原生 drag 会抢走 pointermove/up，
+  // 松手时 click 落到下方工具条的「下载」按钮上 —— 表现就是「一拖就下载、拖不动」。
+  e.preventDefault()
+  lbDragged = false
   drag = { x: e.clientX, y: e.clientY, px: lbPan.value.x, py: lbPan.value.y }
   try { e.currentTarget.setPointerCapture?.(e.pointerId) } catch { /* 忽略 */ }
 }
 function onDragMove(e) {
   if (!drag) return
-  lbPan.value = { x: drag.px + (e.clientX - drag.x), y: drag.py + (e.clientY - drag.y) }
+  e.preventDefault()
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+  // 3px 内当手抖，不算拖动（轻点仍能触发全屏切换）
+  if (!lbDragged && Math.abs(dx) < 3 && Math.abs(dy) < 3) return
+  lbDragged = true
+  lbPan.value = { x: drag.px + dx, y: drag.py + dy }
 }
-function onDragEnd() { drag = null }
+function onDragEnd() {
+  drag = null
+  // 真拖动过就保留标记，让紧随其后的 click 被 onLbClick 吞掉。
+  // click 与 pointerup 在同一轮同步派发，故 setTimeout(0) 会在 click 之后
+  // 才执行 —— 仅作兜底（万一某些浏览器没派发 click，不能让标记残留误吞下次点击）。
+  if (lbDragged) setTimeout(() => { lbDragged = false }, 0)
+}
+function onLbClick() {
+  if (lbDragged) { lbDragged = false; return }   // 拖动产生的 click：吞掉
+  if (lbZoom.value <= 1) lbFs.value = !lbFs.value   // 未放大：点图切全屏
+}
 function zoomBy(f) { zoomSet(lbZoom.value * f) }
 function rotBy() { lbRot.value = (lbRot.value + 90) % 360 }
 function onWheel(e) {
@@ -1378,9 +1399,8 @@ const likeLabel = computed(() =>
         <span v-if="semMode && it.sem_score != null" class="score">相似 {{ it.sem_score }}%</span>
         <span v-else-if="!semMode && it.score != null" class="score">{{ Math.round(it.score * 100) }}%</span>
         <span class="tick" @click.stop="toggleSel(it.id)" :class="{ on: selected.has(it.id) }">✓</span>
-        <!-- V0.0.63（用户拍板 A+D）：A = 右上角识别徽章（只标已识别，
-             待识别满屏问号太吵）；D = 文字行胶囊。紧贴勾选圈左侧，不冲突。 -->
-        <span v-if="it.ai === 1" class="ai-mark" title="已完成 AI 识别">✓</span>
+        <!-- 2026-11-24 用户要求：去掉右上角紫色「已识别」对勾徽章。
+             识别状态仍保留在下方文字胶囊「✦ 已识别 / ✧ 待识别」，不丢信息。 -->
         <figcaption>
           <span class="meta">{{ it.meta }}</span>
           <span class="dim mono">{{ it.width }}×{{ it.height }} · {{ fmtSize(it.bytes) }}
@@ -1435,9 +1455,11 @@ const likeLabel = computed(() =>
                :style="{ transform: `translate(${lbPan.x}px, ${lbPan.y}px) rotate(${lbRot}deg) scale(${lbZoom})` }"
                :src="lb.orig_url || lb.full_url || lb.url"
                :alt="lb.meta"
+               draggable="false"
+               @dragstart.prevent
                @pointerdown="onDragStart" @pointermove="onDragMove"
                @pointerup="onDragEnd" @pointercancel="onDragEnd"
-               @click.stop="lbZoom <= 1 && (lbFs = !lbFs)" />
+               @click.stop="onLbClick" />
         </div>
         <div class="lb-bar">
           <span class="pill muted mono">{{ lbIndex + 1 }} / {{ items.length }}</span>
@@ -1745,14 +1767,6 @@ const likeLabel = computed(() =>
   font-size: 12px; color: transparent; cursor: pointer;
 }
 .tick.on { background: var(--brand); border-color: var(--brand); color: #fff; }
-/* V0.0.63 方案A：已识别徽章（紫色圆点，贴在勾选圈左侧） */
-.ai-mark {
-  position: absolute; top: 8px; right: 33px; z-index: 2;
-  width: 18px; height: 18px; border-radius: 50%;
-  background: rgba(109, 94, 252, .92); color: #fff;
-  font-size: 10px; font-weight: 700; display: grid; place-items: center;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, .25); pointer-events: auto;
-}
 /* V0.0.63 方案D：文字行胶囊（跟在尺寸行后；小图档文字行裁掉时靠 tooltip） */
 .ai-chip {
   display: inline-flex; align-items: center; gap: 3px; margin-left: 4px;
@@ -1799,6 +1813,7 @@ const likeLabel = computed(() =>
   transition: transform .12s ease-out;
   will-change: transform;
 }
+.lb-stage img { -webkit-user-drag: none; user-select: none; }
 .lb-stage img.zoomed { cursor: grab; }
 .lb-stage img.zoomed:active { cursor: grabbing; }
 /* 全屏：藏掉上下所有栏，只看图（比 Fullscreen API 稳 —— iOS Safari 不给用） */

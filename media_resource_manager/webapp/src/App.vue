@@ -11,7 +11,7 @@ import {
   uiMode, setUiMode, loadUiMode,
 } from './uiPrefs'
 // V0.0.21：内置窗口统一接管浏览器键位与指针行为（普通浏览器访问不生效）。
-import { installNativeShell, isNativeShell } from './nativeShell'
+import { installNativeShell } from './nativeShell'
 let uninstallNativeShell = null
 
 const route = useRoute()
@@ -242,36 +242,6 @@ watch(() => route.fullPath, () => {
 function toggleSide() {
   sideHide.value = !sideHide.value
   try { localStorage.setItem('mrm.side', sideHide.value ? '1' : '0') } catch (e) { /* 隐私模式 */ }
-}
-
-// V0.0.39：状态栏「完全退出」。两步：先进入待确认（3 秒），再点才发请求。
-// 后端只在本机壳窗口里接得住（浏览器访问会返回中文说明）。
-const quitArmed = ref(false)
-const quitting = ref(false)
-const quitMsg = ref('')
-let quitTimer = 0
-async function askQuit() {
-  if (!quitArmed.value) {
-    quitArmed.value = true
-    quitMsg.value = ''
-    clearTimeout(quitTimer)
-    quitTimer = setTimeout(() => { quitArmed.value = false }, 3000)
-    return
-  }
-  clearTimeout(quitTimer)
-  quitArmed.value = false
-  try {
-    const r = await api.appQuit()
-    if (r && r.ok === false) {
-      quitMsg.value = r.error || '退出失败'
-      setTimeout(() => { quitMsg.value = '' }, 5000)
-      return
-    }
-    quitting.value = true
-  } catch (e) {
-    quitMsg.value = '退出失败：' + (e && e.message ? e.message : e)
-    setTimeout(() => { quitMsg.value = '' }, 5000)
-  }
 }
 
 async function doLogin() {
@@ -822,34 +792,8 @@ onUnmounted(() => {
         <span class="sb-item" title="图库总张数">{{ summary.images }} 张图</span>
         <span class="sb-item" title="待审核">{{ summary.pending }} 待审</span>
         <span class="sb-item" title="隔离区">{{ summary.quarantine }} 隔离</span>
-        <span v-if="quitMsg" class="sb-item bad">{{ quitMsg }}</span>
-        <!-- V0.0.45：用户原话「右下角的退出太不明显了」。原来是纯图标、
-             悬停才出提示，放在状态栏最右边跟一排灰字完全融在一起。
-             现在是一颗常显文字的红色胶囊：平时淡红底 + 「退出软件」，
-             点一下变实心红 + 「确认退出」，3 秒内再点才真退（状态栏最容易误点，
-             一步直退迟早会关掉正在跑的采集）。窗口右上角的 ✕ 已改回收进托盘，
-             所以这里是「彻底退出」唯一常显的入口。 -->
-        <!-- V0.0.67：只在客户端显示 —— 网页端点「退出软件」后端接不住，
-             浏览器也关不掉本机进程，留着只会误导（用户实测反馈）。 -->
-        <button v-if="isNativeShell()" class="quit-btn" :class="{ armed: quitArmed }"
-                :title="quitArmed
-                  ? '3 秒内再点一次：彻底退出软件'
-                  : '彻底退出软件（后台采集一并停止）；只想收进托盘请点窗口的关闭按钮'"
-                @click="askQuit">
-          <Icon name="log-out" :size="13" />
-          <span>{{ quitArmed ? '确认退出' : '退出软件' }}</span>
-        </button>
       </div>
     </footer>
-<!-- V0.0.58：挂到 body，避免 fixed 遮罩被 .page/过渡的 transform 困住盖不住顶栏标题 -->
-      <Teleport to="body">
-    <div v-if="quitting" class="quit-mask">
-      <div class="quit-card">
-        <Icon name="log-out" :size="18" />
-        <span>正在退出…</span>
-      </div>
-    </div>
-    </Teleport>
   </div>
 
   <!-- V0.0.17：全局弹窗（登录后才挂载，避免登录页先弹出引导） -->
@@ -936,55 +880,6 @@ onUnmounted(() => {
 .sb-btn:hover { border-color: var(--line); background: #fff; color: var(--brand); }
 /* 收起状态：底栏按钮也点亮一下（侧栏没了，这里得有第二个入口可点） */
 .sb-btn.on { border-color: var(--brand); color: var(--brand); background: #efeaff; }
-/* V0.0.39/V0.0.45：状态栏「退出软件」—— 常显文字的红色胶囊。
-   以前只有一个灰图标，跟右边那排「N 个任务 / N 张图」融成一片，用户根本
-   找不到；关闭按钮改回「收进托盘」之后，这里是彻底退出唯一常显的入口，
-   必须一眼能看见。两步确认：点一下变实心红「确认退出」，3 秒内再点才真退。 */
-.quit-btn {
-  display: inline-flex; align-items: center; gap: 5px;
-  height: 22px; padding: 0 10px; border-radius: 999px; flex: none;
-  border: 1px solid rgba(217, 48, 37, .42);
-  background: rgba(217, 48, 37, .10);
-  color: #d93025; font-size: 12px; font-weight: 500; line-height: 1;
-  cursor: pointer; white-space: nowrap;
-  transition: background var(--dur-fast) var(--ease),
-              border-color var(--dur-fast) var(--ease),
-              color var(--dur-fast) var(--ease),
-              box-shadow var(--dur-fast) var(--ease);
-}
-.quit-btn:hover {
-  background: rgba(217, 48, 37, .18);
-  border-color: rgba(217, 48, 37, .62);
-}
-.quit-btn.armed, .quit-btn.armed:hover {
-  background: #e81123; border-color: #e81123; color: #fff;
-  box-shadow: 0 0 0 3px rgba(232, 17, 35, .20);
-  animation: mrm-armed-pulse 1.1s ease-in-out infinite;
-}
-@keyframes mrm-armed-pulse {
-  0%, 100% { box-shadow: 0 0 0 3px rgba(232, 17, 35, .20) }
-  50%      { box-shadow: 0 0 0 5px rgba(232, 17, 35, .06) }
-}
-/* 深色皮肤：暗红底上的深红字（#d93025）几乎看不见，换成亮一档的红。 */
-html[data-theme="night"] .quit-btn,
-html[data-theme="qbittorrent"] .quit-btn {
-  color: #ff8177; border-color: rgba(255, 129, 119, .45);
-  background: rgba(255, 129, 119, .12);
-}
-html[data-theme="night"] .quit-btn:hover,
-html[data-theme="qbittorrent"] .quit-btn:hover {
-  background: rgba(255, 129, 119, .22); border-color: rgba(255, 129, 119, .7);
-}
-html[data-theme="night"] .quit-btn.armed,
-html[data-theme="qbittorrent"] .quit-btn.armed {
-  background: #e81123; border-color: #e81123; color: #fff;
-}
-/* 退出遮罩：请求已发出，页面马上会断 —— 别让用户以为卡住了 */
-.quit-mask { position: fixed; inset: 0; z-index: 99; display: flex;
-  align-items: center; justify-content: center; background: rgba(24, 26, 36, .42); }
-.quit-card { display: flex; align-items: center; gap: 10px; background: #fff;
-  color: var(--text); border-radius: 12px; padding: 16px 22px; font-size: 14px;
-  box-shadow: 0 12px 32px rgba(16, 24, 40, .18); }
 /* 2026-10-27：手机上 208px 侧栏把内容压得只剩一条 —— 窄屏改成顶栏抽屉式 */
 @media (max-width: 760px) {
   .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }

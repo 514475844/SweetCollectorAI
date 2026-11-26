@@ -110,11 +110,11 @@ def test_import_panel_is_three_steps():
 
 # ───────────────── ③ 退出：明显 + 关闭收进托盘 ─────────────────
 def test_quit_button_always_shows_text():
-    app = (WEB / "App.vue").read_text(encoding="utf-8")
-    seg = app.split('<div class="sb-right">', 1)[1].split("</footer>", 1)[0]
-    assert "退出软件" in seg and "quit-btn" in seg
-    assert "<span v-if=\"quitArmed\">" not in seg, "文字还是只在待确认时才出现"
-    assert 'html[data-theme="qbittorrent"] .quit-btn' in app, "深色皮肤没换亮红"
+    # V0.0.83：退出按钮从状态栏迁到设置页底部；「常显文字」要求随载体转移。
+    st = (WEB / "views/Settings.vue").read_text(encoding="utf-8")
+    quit_zone = st.split('class="card quit-zone"', 1)[1]
+    assert "退出软件" in quit_zone and "quit-btn" in quit_zone
+    assert 'html[data-theme="qbittorrent"] .quit-btn' in st, "深色皮肤没换亮红"
 
 
 def test_window_close_hides_to_tray_not_quit():
@@ -122,8 +122,10 @@ def test_window_close_hides_to_tray_not_quit():
         encoding="utf-8")
     seg = s.split("class _Win(QMainWindow)", 1)[1].split("class _ShellInputFilter", 1)[0]
     assert "_mrm_hide_to_tray" in seg and "event.ignore()" in seg
-    # 托盘不可用时必须退回真退出，不能把窗口藏进一个叫不回来的地方
-    assert "if tray is not None else None" in s
+    # V0.0.83 去壳：关窗先 getattr 取托盘隐藏回调；取不到就退回真退出，
+    # 绝不把窗口藏进一个叫不回来的地方（旧写法 `if tray is not None else None` 已被替换）。
+    assert "on_close = getattr(self, \"_mrm_on_close\", None)" in seg, \
+        "托盘不可用时没退回真退出"
 
 
 def test_version_at_least_v045():

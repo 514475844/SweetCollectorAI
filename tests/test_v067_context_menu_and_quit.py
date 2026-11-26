@@ -103,13 +103,16 @@ def test_native_browser_menu_still_hidden():
         "右键策略被改动（浏览器原生菜单会冒出来）"
 
 
-def test_quit_button_only_in_native_shell():
-    """退出按钮只在客户端显示，网页端不显示。"""
+def test_quit_button_available_on_web():
+    """V0.0.83：去掉 web 壳后，系统浏览器打开的本机页面也必须能退出软件。
+
+    退出按钮从状态栏迁到设置页底部，去掉了 isNativeShell() 判断（那个判断
+    当年是因为浏览器关不掉本机进程；现在托盘宿主常驻，网页退出按钮有效）。
+    """
+    st = _read("media_resource_manager/webapp/src/views/Settings.vue")
+    assert "quit-zone" in st and "@click=\"askQuit\"" in st, "设置页没有退出按钮"
     app = _read("media_resource_manager/webapp/src/App.vue")
-    seg = app[app.find('<button v-if="isNativeShell()" class="quit-btn"'):]
-    seg = seg[:seg.find("</button>")]
-    assert seg and 'v-if="isNativeShell()"' in seg, \
-        "退出按钮未加客户端判断（网页端会误导用户）"
+    assert "isNativeShell()" not in app, "状态栏退出按钮的客户端判断没清干净"
 
 
 def test_tagging_finished_reloads_gallery():

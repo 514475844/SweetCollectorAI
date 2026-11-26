@@ -135,11 +135,26 @@ def test_backend_clone_route_really_404s():
             f"http://127.0.0.1:{cfg.web_port}/api/task/clone",
             data=json.dumps({"id": 1}).encode(),
             headers={"Content-Type": "application/json"})
-        try:
-            with opener.open(req, timeout=10) as resp:
-                body = resp.read().decode("utf-8", "replace")
-        except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", "replace")
+        # 全量跑时前面测试遗留的 socket/线程状态偶发让首次连接被中止
+        # （ConnectionAborted 10053），单跑必过 —— 对连接级错误重试最多 3 次。
+        # HTTPError（含预期的 404）不当作连接错误，照常读取响应体。
+        import time as _time
+        body = ""
+        last_conn_err = None
+        for _attempt in range(3):
+            try:
+                with opener.open(req, timeout=10) as resp:
+                    body = resp.read().decode("utf-8", "replace")
+                break
+            except urllib.error.HTTPError as e:
+                body = e.read().decode("utf-8", "replace")
+                break
+            except (ConnectionError, OSError) as e:
+                # ConnectionAbortedError / ConnectionResetError / RemoteDisconnected
+                last_conn_err = e
+                _time.sleep(0.3)
+        else:
+            pytest.fail(f"/api/task/clone 连接始终失败（非业务返回）：{last_conn_err}")
         assert '"ok": true' not in body.replace('"ok":true', '"ok": true'), \
             f"/api/task/clone 还能克隆 —— R170 删除未生效：{body[:200]}"
     finally:

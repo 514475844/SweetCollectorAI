@@ -246,10 +246,13 @@ def test_export_two_step_workflow():
 
 
 def test_export_vue_has_no_bare_fetch_except_binary():
-    """新增代码不裸写 fetch（二进制下载 downloadEncrypted 是唯一现有例外）。"""
+    """新增代码不裸写 fetch；仅两处二进制下载例外：加密导出、V0.0.87 合并导出 zip。"""
     t = _read(EXPORT)
     fetches = re.findall(r"await fetch\(", t)
-    assert len(fetches) == 1, "除加密导出下载外不得裸写 fetch"
+    # V0.0.87：一键合并导出走 POST /api/export/bundle 拿二进制流，必须裸 fetch，
+    # 与 downloadEncrypted 同为「响应是 blob、要自己落盘」的合法例外。
+    assert len(fetches) == 2, "除加密导出与合并导出下载外不得裸写 fetch"
+    assert "/api/export/bundle" in t, "合并导出下载端点缺失"
 
 
 def test_site_stats_lands_in_report_page():

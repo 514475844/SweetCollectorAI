@@ -141,7 +141,7 @@ SweetWeb.exe autostart remove
 ## 环境
 
 ```bash
-PY=C:/Users/Admin/.workbuddy/binaries/python/envs/default/Scripts/python.exe
+PY=<你的Python解释器路径>
 ```
 
 已装：gallery-dl 1.32.13、Pillow、imagehash、scipy、opencv 5.0、onnxruntime 1.30、

@@ -204,8 +204,10 @@ def test_statusbar_layout_ip_left_progress_right():
     right = a.split('<div class="sb-right"', 1)[1].split("</footer>", 1)[0]
     assert "sb-host" in left, "访问地址应在左边"
     assert "个任务" in right and "张图" in right and "待审" in right and "隔离" in right
-    # V0.0.45：右下角那颗「退出软件」换成了常显文字的红色胶囊 quit-btn
-    assert "quit-btn" in right
+    # V0.0.83：去壳后退出按钮从状态栏迁到「设置」页底部醒目红卡，状态栏不再放退出。
+    # 该形态由 test_v083_no_shell_browser.py::test_quit_button_in_settings_bottom 钉住，
+    # 这里只确认状态栏右侧仍只承载统计信息、不含退出按钮。
+    assert "askQuit" not in right, "退出按钮又回到了状态栏（应只在设置页底部）"
 
 
 # ---------------------------------------------------------------- 13/14/15 顶栏与浮层

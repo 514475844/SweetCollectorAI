@@ -566,6 +566,9 @@ class Database:
                 "allowed_hours": "TEXT",
                 # 每任务最大抓取页数（任务级；0=不限）
                 "max_pages": "INTEGER DEFAULT 0",
+                # V0.0.85：抓取范围三档 page/gallery/site，默认 gallery（当前图集）。
+                # 老任务补列后按现状折算：原本就是整图集抓法，gallery 最贴近。
+                "grab_scope": "TEXT DEFAULT 'gallery'",
                 # r29 主题词分级（二级 / 三级细分词 / 严格模式）
                 "ai_labels_l2": "TEXT DEFAULT '[]'",
                 "ai_labels_l3": "TEXT DEFAULT '[]'",
@@ -574,6 +577,9 @@ class Database:
                 # 空 '[]' = 回退上面的一/二/三级三列（老任务行为零变化）。
                 "ai_label_levels": "TEXT DEFAULT '[]'",
                 "ai_label_strict_levels": "TEXT DEFAULT '[]'",
+                # V0.0.82：任务级「让 AI 学习」开关。默认 0 = 不学，
+                # AI 造词只填勾选了的任务，老任务行为零变化。
+                "ai_auto_learn": "INTEGER DEFAULT 0",
                 # r36：GUI 表单上有「按主题词分子目录」开关，但 tasks 表以前没这列
                 # → 勾了保存、重开又回退；它不是纯显示开关，还会改 engine 的落盘
                 # 模板（{site} vs {site}/{keyword}），所以必须真的落库。

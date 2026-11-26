@@ -50,19 +50,20 @@ def test_shell_icons_module_removed():
     assert not (SRC / "gui" / "shell_icons.py").exists()
 
 
-# ───────────────── ② 状态栏「完全退出」 ─────────────────
-def test_status_bar_has_quit_button_instead_of_collapse():
-    app = _web("App.vue")
-    seg = app.split('<div class="sb-right">', 1)[1].split("</footer>", 1)[0]
-    assert "askQuit" in seg, "状态栏没有完全退出按钮"
-    assert "确认退出" in seg, "没有二次确认的提示"
-    assert "chevrons-left" not in seg, "两个小于号（收起侧栏）还在"
-    # 两步确认：先 arm，再在时限内第二次点击才发请求
-    script = app.split("async function askQuit", 1)[1].split("\n}\n", 1)[0]
+# ───────────────── ② 「完全退出」─────────────────
+def test_quit_button_in_settings_page():
+    """V0.0.83：退出按钮从状态栏迁到设置页底部（醒目危险卡片），网页端可用。"""
+    st = _read("media_resource_manager/webapp/src/views/Settings.vue")
+    # 模板：退出卡片 + 两步确认
+    assert "quit-zone" in st and "@click=\"askQuit\"" in st, "设置页没有退出卡片"
+    assert "确认退出" in st, "没有二次确认的提示"
+    # 两步确认逻辑：先 arm + setTimeout，再 api.appQuit()
+    script = st.split("async function askQuit", 1)[1].split("\n}\n", 1)[0]
     assert "quitArmed.value = true" in script and "setTimeout" in script
     assert "api.appQuit()" in script
-    # 侧栏折叠还有别的入口（左上角按钮 + Ctrl+B），功能没丢
-    assert "toggleSide" in app and "side-btn" in app
+    # 状态栏不再有退出按钮（已迁走）
+    app = _web("App.vue")
+    assert "askQuit" not in app, "退出按钮还在状态栏，没迁干净"
 
 
 def test_quit_api_and_hook():

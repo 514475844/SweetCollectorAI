@@ -87,6 +87,6 @@ def test_sidebar_collapse_entries_still_exist():
     assert 'class="side-btn"' in a and "toggleSide" in a, "左上角折叠按钮没了"
     assert "web.side" in _read("uiPrefs.js"), "Ctrl+B 的折叠键位没了"
     assert 'class="side-rail"' in a, "收起后的「展开」把手没了"
-    # 底栏那颗按钮的位置现在归「退出软件」，不再是折叠
-    seg = a.split('<div class="sb-right">', 1)[1].split("</footer>", 1)[0]
-    assert 'class="quit-btn"' in seg and "askQuit" in seg
+    # V0.0.83：底栏不再放退出按钮（已迁到设置页底部），那段位置回归空白；
+    # 退出按钮新形态由 test_v083_no_shell_browser.py 钉住，这里确认状态栏没残留。
+    assert "askQuit" not in a, "退出按钮又出现在 App.vue 状态栏（应只在设置页底部）"

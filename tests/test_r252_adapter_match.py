@@ -131,7 +131,9 @@ def test_defaults_keep_old_behavior(tmp_path):
 def test_engine_auto_match_after_gallery_dl_decision():
     """自动匹配必须排在 gallery-dl 快路径**之后**，否则会抢走大站的快路径。"""
     src = (PKG / "engine.py").read_text(encoding="utf-8")
-    i_fast = src.index("return await self._run_via_gallery_dl(task, rule, entries, rep)")
+    # V0.0.84：快路径调用返回值不再直接 return，而是先存 gd_rep，
+    # 以便 0 张图时回退专用适配器；调用位置仍在自动匹配之前。
+    i_fast = src.index("gd_rep = await self._run_via_gallery_dl(task, rule, entries, rep)")
     i_auto = src.index("match_adapter(self.cfg.rules_dir, entries)")
     assert i_fast < i_auto, "自动匹配排到快路径之前了 —— 大站会被 YAML 抢走"
     # 必须受开关控制

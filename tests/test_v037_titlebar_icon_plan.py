@@ -111,21 +111,27 @@ def test_window_close_hides_to_tray():
     seg = s.split("class _Win(QMainWindow)", 1)[1].split("class _ShellInputFilter", 1)[0]
     assert "_mrm_hide_to_tray" in seg, "关窗没收进托盘"
     assert "event.ignore()" in seg, "closeEvent 没有拦下这次关闭"
-    # 只有托盘真的建起来才敢藏；否则藏了就再也叫不回来
-    assert "_mrm_hide_to_tray = _hide_win if tray is not None else None" in s
+    # 只有托盘真的建起来才敢藏；否则藏了就再也叫不回来。
+    # V0.0.83 去壳后不再开内置窗口，closeEvent 这段保留为死代码但语义不变：
+    # 关窗先 getattr 取托盘隐藏回调，取不到就走真退出，绝不藏进叫不回来的地方。
+    assert 'getattr(self, "_mrm_hide_to_tray", None)' in s, "关窗没先取托盘隐藏回调"
+    assert "on_close = getattr(self, \"_mrm_on_close\", None)" in s, "托盘不可用没退回真退出"
     # 真退出那条链还在（托盘「退出」/ 网页「退出软件」都要用）
     assert "_mrm_on_close" in s.split("def shell_main", 1)[0], "退出回调没接进窗口"
     assert "_mrm_quitting" in s, "真退出标记丢了"
 
 
 def test_statusbar_quit_is_visible_not_icon_only():
-    """V0.0.45：「右下角的退出太不明显了」。常态必须带文字，不能只有一个灰图标。"""
-    app = _web("App.vue")
-    seg = app.split('<div class="sb-right">', 1)[1].split("</footer>", 1)[0]
-    assert "quit-btn" in seg, "退出按钮还是原来那个藏起来的样式"
-    assert "退出软件" in seg, "按钮常态没有文字（只有一个图标）"
+    """V0.0.83：退出按钮已迁到设置页底部；V0.0.45 的「常显文字」要求转移到那里。
+
+    原诉求「太不明显、不能只有一个灰图标」依然有效，只是载体从状态栏换成
+    设置页的红色危险卡。按钮常态必须带「退出软件」文字 + 醒目红色。
+    """
+    st = _web("views/Settings.vue")
+    assert "quit-btn" in st, "退出按钮缺失"
+    assert "退出软件" in st, "按钮常态没有文字（只有一个图标）"
     # 深色皮肤下要换亮一档的红，否则暗底深红几乎看不见
-    assert 'html[data-theme="night"] .quit-btn' in app
+    assert 'html[data-theme="night"] .quit-btn' in st
 
 
 # ───────────────────── ③ 限速时段表 ─────────────────────

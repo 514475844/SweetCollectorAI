@@ -1,7 +1,8 @@
-# V0.0.63 护栏：图库「已识别」标识（用户拍板方案 A+D）
+# V0.0.63 护栏：图库「已识别」标识
 #
-# A = 右上角紫色 ✓ 徽章（只标已识别；待识别不标徽章，满屏灰问号太吵）
-# D = 文字行胶囊（已识别=紫 / 待识别=灰），小图档文字行被裁时靠悬停 tooltip
+# 最初是方案 A+D：A=右上角紫色 ✓ 徽章，D=文字行胶囊。
+# 2026-11-24 用户要求去掉右上角紫色对勾徽章（V0.0.92），只保留文字胶囊。
+# 所以这里：徽章部分改为「必须已移除」，文字胶囊与数据链路继续钉住。
 #
 # 数据链路：后端 /api/view 列表必须带 ai 字段（0=待识别 / 1=已识别），
 # 前端卡片按 it.ai 渲染。任何一环断了卡片就全显示成「待识别」或全亮。
@@ -25,20 +26,11 @@ def test_api_images_returns_ai_field():
 
 
 def test_card_has_badge_and_chip():
+    """V0.0.92：紫色徽章已去掉，文字胶囊两态照旧。"""
     grid = _read("media_resource_manager/webapp/src/components/ImageGrid.vue")
-    # 方案A：徽章只在已识别时出现
-    assert 'v-if="it.ai === 1" class="ai-mark"' in grid, \
-        "右上角徽章必须只标已识别（待识别不标）"
-    # 方案D：文字行胶囊两种状态都显示
+    # 徽章必须已移除（用户要求）
+    assert 'class="ai-mark"' not in grid, "右上角紫色对勾徽章又回来了"
+    assert '.ai-mark {' not in grid, "徽章样式残留"
+    # 文字行胶囊两种状态都显示（识别状态仍可见）
     assert "已识别" in grid and "待识别" in grid
     assert '.ai-chip.none' in grid, "待识别灰胶囊样式缺失"
-    assert '.ai-mark {' in grid, "徽章样式缺失"
-
-
-def test_badge_does_not_collide_with_tick():
-    """勾选圈在 right:6px（宽22px），徽章必须让位（right ≥ 30px）不重叠。"""
-    grid = _read("media_resource_manager/webapp/src/components/ImageGrid.vue")
-    import re
-    m = re.search(r"\.ai-mark \{[^}]*right:\s*(\d+)px", grid)
-    assert m, ".ai-mark 没定义 right"
-    assert int(m.group(1)) >= 30, "徽章会压住右上角勾选圈"

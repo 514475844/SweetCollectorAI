@@ -164,6 +164,53 @@ async function downloadEncrypted(kind) {
   }
 }
 
+// ── V0.0.87 · 统一导出：多选框选内容，一次打包成 zip 下载 ─────────────
+// 相册素材集（训练素材集）要选目录+预览勾选，是独立入口，不在这一组里。
+const BUNDLE_ITEMS = [
+  { k: 'report', label: '采集报告', note: '这段时间采了多少、合格率多少' },
+  { k: 'index', label: '图库索引', note: '每张图在哪、有什么标签（换机用）' },
+  { k: 'tasks', label: '任务配置', note: '所有任务的设置与进度' },
+  { k: 'prefs', label: '偏好设置', note: '学到的喜好词与权重' },
+  { k: 'logs', label: '操作日志', note: '软件做过什么的操作记录' },
+  { k: 'stats', label: '统计报告', note: '任务状态汇总表' },
+]
+const bundleChecked = ref(new Set(['report', 'index', 'tasks', 'prefs']))
+const bundleBusy = ref(false)
+function toggleBundle(k) {
+  const s = new Set(bundleChecked.value)
+  if (s.has(k)) s.delete(k); else s.add(k)
+  bundleChecked.value = s
+}
+async function downloadBundle() {
+  if (!bundleChecked.value.size) { err.value = '请先勾选要导出的内容'; return }
+  bundleBusy.value = true
+  err.value = ''
+  try {
+    const r = await fetch('/api/export/bundle', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kinds: [...bundleChecked.value] }),
+    })
+    if (!r.ok) {
+      let m = `导出失败（HTTP ${r.status}）`
+      try { const j = await r.json(); if (j && j.error) m = j.error } catch (_) {}
+      throw new Error(m)
+    }
+    const blob = await r.blob()
+    const ts = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `采集数据导出_${ts}.zip`
+    a.click()
+    URL.revokeObjectURL(a.href)
+    info.value = '已打包下载，解压后即可查看（加密的 .mrmx 需在本软件内打开）。'
+  } catch (e) {
+    err.value = e.message || '统一导出失败'
+  } finally {
+    bundleBusy.value = false
+  }
+}
+
 function onPicked(p) {
   kit.dest = p
   pickerOpen.value = false
@@ -278,6 +325,36 @@ onUnmounted(() => {
     </div>
 
     <div class="expwrap" v-show="tab === 'exp'">
+    <!-- V0.0.87 · 统一导出：一个入口 + 多选框，一次打包下载 -->
+    <div class="card sec bundle-card">
+      <div class="sec-hd">
+        <Icon name="download" :size="15" />
+        <h3>合并导出</h3>
+        <span class="muted small">选择需导出的内容，打包为压缩文件下载</span>
+      </div>
+      <div class="bundle-grid">
+        <label v-for="it in BUNDLE_ITEMS" :key="it.k" class="bundle-item"
+               :class="{ on: bundleChecked.has(it.k) }">
+          <input type="checkbox" :checked="bundleChecked.has(it.k)"
+                 @change="toggleBundle(it.k)" />
+          <span class="bundle-txt">
+            <b>{{ it.label }}</b>
+            <small class="muted">{{ it.note }}</small>
+          </span>
+        </label>
+      </div>
+      <div class="bundle-actions">
+        <button class="btn primary" :disabled="bundleBusy || !bundleChecked.size"
+                @click="downloadBundle">
+          <Icon name="download" :size="14" />{{ bundleBusy ? '打包中…' : '导出所选（打包下载）' }}
+        </button>
+        <span class="muted tiny">已选 {{ bundleChecked.size }} 项 · 加密的 .mrmx 需在本软件内打开</span>
+      </div>
+      <p class="muted tiny">
+        要导出带标注的图片素材集（训练用），用下面「预览并导出训练素材集」那一节——它需要先选文件夹和勾选图片。
+      </p>
+    </div>
+
     <!-- 1. 合格线：先把素材挑干净 -->
     <div class="card sec">
       <div class="sec-hd">
@@ -603,4 +680,16 @@ code { background: #f2f3f8; border-radius: 4px; padding: 0 4px; font-size: 11px;
 .hs .tr.th .num { text-align: right; }
 .hs .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hs .mono { font-variant-numeric: tabular-nums; }
+/* V0.0.87 · 统一导出多选框 */
+.bundle-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 12px; }
+.bundle-item { display: flex; align-items: flex-start; gap: 8px; padding: 10px 11px;
+  border: 1px solid var(--line); border-radius: 10px; cursor: pointer; transition: .15s; }
+.bundle-item:hover { border-color: var(--primary, #6d5efc); }
+.bundle-item.on { border-color: var(--primary, #6d5efc); background: #f5f3ff; }
+.bundle-item input { margin-top: 2px; accent-color: var(--primary, #6d5efc); }
+.bundle-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bundle-txt b { font-size: 13px; }
+.bundle-txt small { font-size: 11px; line-height: 1.4; }
+.bundle-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 760px) { .bundle-grid { grid-template-columns: 1fr 1fr; } }
 </style>

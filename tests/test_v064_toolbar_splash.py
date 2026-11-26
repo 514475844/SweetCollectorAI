@@ -41,8 +41,9 @@ def test_toolbar_narrow_window_rows_split():
 def test_splash_defers_main_window():
     """有启动画面时主窗口先挪出屏幕渲染，收尾再挪回淡入。"""
     shell = _read("media_resource_manager/gui/web_shell.py")
-    assert "defer_show=(splash is not None)" in shell, \
-        "内置窗口未按「有无闪屏」决定是否延迟显示"
+    # V0.0.83 去壳：内置窗口不再从 shell_main 打开，闪屏/延迟显示代码作为死代码
+    # 保留（见版本日志）。断言改为钉住这段实现仍在、语义未变，而非某个调用点写法。
+    assert "elif defer_show:" in shell, "内置窗口未按「有无闪屏」决定是否延迟显示"
     assert "win.move(12000, 12000)" in shell, "闪屏期间窗口没挪出屏幕"
     assert "win._mrm_home = win.pos()" in shell, "没记录窗口原位"
     # 收尾时挪回原位

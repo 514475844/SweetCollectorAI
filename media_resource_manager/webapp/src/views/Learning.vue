@@ -31,6 +31,15 @@ const fb = ref([])
 const fbHard = ref(2)
 const fbShadow = ref(true)
 const fbBusy = ref(false)
+// V0.0.88：统一黑名单总览（回避词 = 黑名单，含来源：手工/判退/图库学到）
+const blAll = ref([])
+const blBusy = ref(false)
+async function loadBlacklist() {
+  try {
+    const r = await api.blacklistAll()
+    blAll.value = r.items || []
+  } catch (e) { blAll.value = [] }
+}
 
 // 统计卡的字段与中文名（后端 collect 的键，顺序即展示顺序）
 const STAT_LABELS = [
@@ -189,6 +198,7 @@ async function delFb(x) {
   try {
     await api.feedbackRemove(x.word)
     await loadFb()
+    await loadBlacklist()
     await loadTerms()
     toast('已删除该词')
   } catch (e) {
@@ -204,6 +214,7 @@ async function clearFb() {
   try {
     await api.feedbackClear()
     await loadFb()
+    await loadBlacklist()
     await loadTerms()
     toast('已清空')
   } catch (e) {
@@ -213,8 +224,8 @@ async function clearFb() {
   }
 }
 
-onMounted(() => { load(); loadFb(); loadTerms() })
-useShellRefresh(() => { load(); loadFb(); loadTerms() })
+onMounted(() => { load(); loadFb(); loadBlacklist(); loadTerms() })
+useShellRefresh(() => { load(); loadFb(); loadBlacklist(); loadTerms() })
 </script>
 
 <template>
@@ -303,7 +314,7 @@ useShellRefresh(() => { load(); loadFb(); loadTerms() })
       </div>
       <p class="small"><b>目标词：</b>{{ (terms.want_zh || terms.want || []).length ? (terms.want_zh || terms.want).join('、') : '暂无（导入原有图库或手工添加后出现）' }}</p>
       <p v-if="(terms.learned_zh || terms.learned || []).length" class="small muted">其中学到的：{{ (terms.learned_zh || terms.learned).join('、') }}</p>
-      <p class="small"><b>排除词：</b>{{ (terms.avoid_zh || terms.avoid || []).length ? (terms.avoid_zh || terms.avoid).join('、') : '暂无' }}</p>
+      <p class="small"><b>排除词（来自黑名单）：</b>{{ (terms.avoid_zh || terms.avoid || []).length ? (terms.avoid_zh || terms.avoid).join('、') : '暂无' }} <span class="muted tiny">· 完整清单见「黑名单总览」</span></p>
       <p v-if="(terms.soft_avoid_zh || terms.soft_avoid || []).length" class="small muted">
         观察期（判退 1 次，仅进入待审核）：{{ (terms.soft_avoid_zh || terms.soft_avoid).join('、') }}
       </p>
@@ -315,17 +326,41 @@ useShellRefresh(() => { load(); loadFb(); loadTerms() })
       <p class="muted small">删除某个词：在下方「权重明细」里删该词的权重。</p>
     </div>
 
+    <!-- V0.0.88：统一黑名单总览 —— 回避词 = 黑名单，来源不同但同一个东西 -->
     <div class="card body">
       <div class="thead">
-        <h3>判退图片学到的回避词<span class="muted small">（{{ fb.length }} 条）</span></h3>
+        <h3>黑名单总览<span class="muted small">（{{ blAll.length }} 条，改完立即生效）</span></h3>
+        <div class="ops">
+          <button class="btn sm" :disabled="blBusy" @click="loadBlacklist"><Icon name="refresh-cw" :size="13" />刷新</button>
+        </div>
+      </div>
+      <p class="muted small">
+        这里汇总了软件里所有「不要找的词」——不管是你手填的、看图判退学到的、还是从图库统计出来的，
+        都是同一个黑名单，采集时会一起拦。运行中改动立即生效，不用重启任务。
+      </p>
+      <div class="tw">
+        <div class="tr fbrow fbth"><span>词</span><span>来源</span><span>说明</span></div>
+        <div v-for="(x, i) in blAll" :key="(x.word || '') + i" class="tr fbrow">
+          <span class="w" :title="x.word">{{ x.text || x.word }}</span>
+          <span class="small muted">{{ x.source }}</span>
+          <span class="small muted">{{ x.detail }}</span>
+        </div>
+        <div v-if="!blAll.length" class="empty">暂无黑名单条目。可在「设置 → AI 与主题词 → 全局排除词」手工添加，或将误采图标为「不喜欢」自动积累。</div>
+      </div>
+    </div>
+
+    <div class="card body">
+      <div class="thead">
+        <h3>黑名单 · 判退学到的明细<span class="muted small">（{{ fb.length }} 条）</span></h3>
         <div class="ops">
           <button class="btn sm" :disabled="fbBusy" @click="loadFb"><Icon name="refresh-cw" :size="13" />刷新</button>
           <button class="btn sm danger" :disabled="fbBusy || !fb.length" @click="clearFb">全部清空</button>
         </div>
       </div>
       <p class="muted small">
+        这一块是上面「黑名单总览」里「判退学到」那部分的明细——可以逐条删除、看判退次数。
         判退 1 次：同类图片进入待审核复核；累计判退 {{ fbHard }} 次：下载前直接拦截。
-        误判可逐条删除；手工填写的主题词不会被自动屏蔽。
+        手工填写的主题词不会被自动屏蔽。
       </p>
       <p class="small" :class="fbShadow ? 'ok' : 'muted'">
         {{ fbShadow

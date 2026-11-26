@@ -191,6 +191,7 @@ export const api = {
   learnDelete: (label) => req('/api/learn/delete', { method: 'POST', body: { label } }),
   // V0.0.7：被判掉过的图教出来的「以后别找」词，能看能删能清空
   feedback: () => req('/api/feedback'),
+  blacklistAll: () => req('/api/blacklist/all'),
   feedbackRemove: (word) => req('/api/feedback/remove', { method: 'POST', body: { word } }),
   feedbackClear: () => req('/api/feedback/clear', { method: 'POST', body: {} }),
   findTerms: () => req('/api/find-terms'),

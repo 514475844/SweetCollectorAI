@@ -274,9 +274,14 @@ class Fetcher:
         def _mk(proxy: Optional[str]) -> httpx.AsyncClient:
             kw = dict(verify=verify)
 
-            def _ssrf_hook(request):
+            async def _ssrf_hook(request):
                 # 批1：重定向的每一跳都会重新走 request 钩子 ——
                 # 首查在 _check_ip_filter，这里兜住「跳板转向元数据段」。
+                # V0.0.84（2026-11-24）：必须是 async def —— 本机 httpx 的
+                # _send_handling_redirects 里是 `await hook(request)`，同步
+                # def 返回 None 会被 await ⇒ "NoneType can't be used in
+                # 'await' expression"，导致**每个页面抓取都失败**（全库任务
+                # 集体 0 张图的真凶）。同步的 check_url 在 async 里直接调即可。
                 from ..ssrf import check_url, SsrfBlocked
                 try:
                     check_url(str(request.url))

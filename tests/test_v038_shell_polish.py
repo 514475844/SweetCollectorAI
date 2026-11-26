@@ -27,17 +27,20 @@ def _web(rel: str) -> str:
     return p.read_text(encoding="utf-8")
 
 
-# ───────────────── ① 启动画面 + 淡入 ─────────────────
+# ───────────────── ① 启动形态（V0.0.83：无壳直弹浏览器）─────────────────
 def test_splash_and_fade_in():
+    """V0.0.83 去掉内置窗口：shell_main 不再创建启动画面，直接弹系统浏览器。
+
+    老的 _show_splash/_finish_splash 函数作为历史代码保留（不调用、不执行），
+    这里只钉死「新启动路径已经不走启动画面/内置窗口」。
+    """
     s = _read("media_resource_manager/gui/web_shell.py")
-    assert "_show_splash" in s and "_finish_splash" in s
-    assert "QSplashScreen" in s and "正在启动" in s
-    assert "splash_enabled" in s, "设置里的「显示启动画面」没接进来"
-    assert "windowOpacity" in s, "没有淡入动画"
-    assert "loadFinished" in s, "启动画面没等页面首帧就收了（会露出白屏）"
-    # 进托盘启动时不闪屏（闪完又消失像出错）
-    assert "start_in_tray" in s.split("splash = _show_splash", 1)[0].split(
-        "splash = None", 1)[1], "进托盘启动时不该弹启动画面"
+    main = s.split("def shell_main(", 1)[1]
+    assert "_show_splash" not in main, "新启动路径还在用启动画面"
+    assert "webbrowser.open" in main, "没有弹系统默认浏览器"
+    assert "_open_embedded_window" not in main, "还在开内置窗口（应已去掉 web 壳）"
+    assert "start_hidden" in main and "tray_start_minimized" in main, \
+        "「启动后最小化到托盘」没接进新启动路径"
 
 
 # ───────────────── ② 侧栏：「全部」只在任务页高亮 ─────────────────

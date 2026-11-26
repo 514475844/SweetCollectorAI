@@ -1114,6 +1114,38 @@ onUnmounted(() => {
   window.removeEventListener('beforeunload', onBeforeUnload)
   if (unbindShell) unbindShell()
 })
+
+// ── V0.0.83：退出软件（从状态栏迁到设置页底部，醒目红色卡片）──
+// 去掉 web 壳后，软件在后台托盘运行，这里就是网页端彻底退出的入口。
+// 两步确认：点一下变实心红「确认退出」，3 秒内再点才真退（防误点）。
+const quitArmed = ref(false)
+const quitting = ref(false)
+const quitMsg = ref('')
+let quitTimer = 0
+async function askQuit() {
+  if (!quitArmed.value) {
+    quitArmed.value = true
+    quitMsg.value = ''
+    clearTimeout(quitTimer)
+    quitTimer = setTimeout(() => { quitArmed.value = false }, 3000)
+    return
+  }
+  clearTimeout(quitTimer)
+  quitArmed.value = false
+  try {
+    const r = await api.appQuit()
+    if (r && r.ok === false) {
+      quitMsg.value = r.error || '退出失败'
+      setTimeout(() => { quitMsg.value = '' }, 5000)
+      return
+    }
+    quitting.value = true
+  } catch (e) {
+    quitMsg.value = '退出失败：' + (e && e.message ? e.message : e)
+    setTimeout(() => { quitMsg.value = '' }, 5000)
+  }
+}
+onUnmounted(() => clearTimeout(quitTimer))
 </script>
 
 <template>
@@ -1909,6 +1941,35 @@ onUnmounted(() => {
       </template>
     </div>
 
+    <!-- V0.0.83：彻底退出软件 —— 去掉 web 壳后网页端唯一退出入口，
+         放在设置页最底部（保存条下方），做成醒目红色危险卡片。
+         两步确认防误点：点一下变实心红「确认退出」，3 秒内再点才真退。 -->
+    <section class="card quit-zone">
+      <div class="quit-zone-head">
+        <Icon name="log-out" :size="17" />
+        <div>
+          <h3>退出软件</h3>
+          <p class="muted small">彻底关闭后台服务与采集任务。只想暂时收起界面，请直接关闭浏览器窗口，软件会继续在托盘后台运行。</p>
+        </div>
+      </div>
+      <div class="quit-zone-action">
+        <span v-if="quitMsg" class="quit-msg">{{ quitMsg }}</span>
+        <button class="quit-btn" :class="{ armed: quitArmed }"
+                :title="quitArmed ? '3 秒内再点一次：彻底退出软件' : '彻底退出软件（后台采集一并停止）'"
+                @click="askQuit">
+          <Icon name="log-out" :size="15" />
+          <span>{{ quitArmed ? '确认退出' : '退出软件' }}</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 退出请求已发出，网页马上断 —— 别让用户以为卡住了 -->
+    <Teleport to="body">
+      <div v-if="quitting" class="quit-mask">
+        <div class="quit-card"><Icon name="log-out" :size="18" /><span>正在退出…</span></div>
+      </div>
+    </Teleport>
+
     <FolderPicker :open="pickerOpen"
                   :start="dirTarget ? String(form[dirTarget.k] || '') : ''"
                   :title="dirTarget ? '选择' + dirTarget.label : '选择要导入的文件夹'"
@@ -2089,4 +2150,50 @@ onUnmounted(() => {
   .bkrow { grid-template-columns: 1fr; gap: 2px; }
   .bkacts { flex-wrap: wrap; }
 }
+
+/* ── V0.0.83：退出软件危险卡片（设置页最底部）── */
+.quit-zone {
+  margin-top: 18px; padding: 16px 18px;
+  border: 1px solid rgba(217, 48, 37, .28);
+  border-left: 4px solid #d93025;
+  background: rgba(217, 48, 37, .04);
+}
+.quit-zone-head { display: flex; gap: 11px; align-items: flex-start; color: #d93025; }
+.quit-zone-head h3 { margin: 0 0 3px; font-size: 14px; color: var(--text); }
+.quit-zone-head p { margin: 0; line-height: 1.6; }
+.quit-zone-action {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--line);
+}
+.quit-msg { color: #d93025; font-size: 12px; }
+.quit-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 34px; padding: 0 18px; border-radius: 8px; flex: none;
+  border: 1px solid #d93025; background: #fff; color: #d93025;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: background .15s, color .15s, box-shadow .15s;
+}
+.quit-btn:hover { background: rgba(217, 48, 37, .10); }
+.quit-btn.armed, .quit-btn.armed:hover {
+  background: #e81123; border-color: #e81123; color: #fff;
+  box-shadow: 0 0 0 3px rgba(232, 17, 35, .20);
+  animation: mrm-armed-pulse 1.1s ease-in-out infinite;
+}
+@keyframes mrm-armed-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(232, 17, 35, .20) }
+  50%      { box-shadow: 0 0 0 5px rgba(232, 17, 35, .06) }
+}
+html[data-theme="night"] .quit-btn,
+html[data-theme="qbittorrent"] .quit-btn {
+  color: #ff8177; border-color: rgba(255, 129, 119, .5); background: transparent;
+}
+html[data-theme="night"] .quit-btn.armed,
+html[data-theme="qbittorrent"] .quit-btn.armed {
+  background: #e81123; border-color: #e81123; color: #fff;
+}
+.quit-mask { position: fixed; inset: 0; z-index: 99; display: flex;
+  align-items: center; justify-content: center; background: rgba(24, 26, 36, .42); }
+.quit-card { display: flex; align-items: center; gap: 10px; background: #fff;
+  color: var(--text); border-radius: 12px; padding: 16px 22px; font-size: 14px;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, .18); }
 </style>

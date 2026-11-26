@@ -532,7 +532,7 @@ const termsHint = computed(() => {
 
 const blank = () => ({
   task_id: null, name: '', entry_urls: '', adapter_name: '', output_dir: '',
-  max_depth: 3, concurrency: 4, delay: 1, priority: 5,
+  max_depth: 3, grab_scope: 'gallery', concurrency: 4, delay: 1, priority: 5,
   use_proxy: false, proxy_id: null,
   ai_enabled: false, ai_labels: '', ai_labels_l2: '', ai_labels_l3: '',
   // 2026-10-28：主题词无限分级 —— 每层一个字符串（多个词空格分隔），
@@ -546,6 +546,8 @@ const blank = () => ({
   min_width: 0, min_height: 0, min_kb: 0, max_kb: 0,
   keyword_subdir: false,
   ai_match_mode: 'any', ai_exclude_match_mode: 'any',
+  // V0.0.82：让 AI 学习 —— 勾了的任务才会被 AI 造词自动填白名单
+  ai_auto_learn: false,
 })
 
 // 后端详情里的 ai_label_levels（二维数组）→ 表单用的「每层一个字符串」。
@@ -595,6 +597,7 @@ async function openEdit(t) {
       adapter_name: row.adapter_name || '',
       output_dir: row.output_dir || '',
       max_depth: row.max_depth ?? 3,
+      grab_scope: row.grab_scope || 'gallery',
       concurrency: row.concurrency ?? 4,
       delay: row.delay ?? 1,
       priority: row.priority ?? 0,
@@ -619,6 +622,7 @@ async function openEdit(t) {
       keyword_subdir: !!row.keyword_subdir,
       ai_match_mode: row.ai_match_mode || 'any',
       ai_exclude_match_mode: row.ai_exclude_match_mode || 'any',
+      ai_auto_learn: !!row.ai_auto_learn,
     })
     loadFindTerms()
     dlg.value = { title: `编辑任务 #${t.id}` }
@@ -1120,7 +1124,6 @@ onUnmounted(() => {
           </div>
         </div>
         <div class="f4 adv">
-          <div class="f adv"><label>深度</label><input v-model.number="form.max_depth" type="number" /></div>
           <div class="f adv"><label>并发</label><input v-model.number="form.concurrency" type="number" /></div>
           <div class="f adv"><label>间隔(秒)</label><input v-model.number="form.delay" type="number" step="0.1" /></div>
           <div class="f adv"><label>优先级</label><input v-model.number="form.priority" type="number" min="1" max="9" title="数值越小越先执行" /></div>
@@ -1148,6 +1151,28 @@ onUnmounted(() => {
               <option v-for="p in proxies" :key="p.id" :value="p.id">{{ p.name }} · {{ p.scheme }}://{{ p.host }}:{{ p.port }}</option>
             </select>
           </div>
+        </div>
+        <!-- V0.0.82：让 AI 学习开关（非 adv，菜鸟模式也可见）——
+             AI 看图造的词只会按权重填进勾了的任务白名单，没勾的一个词都不碰。 -->
+        <div class="f">
+          <label>让 AI 学习</label>
+          <div class="inline">
+            <input type="checkbox" id="ai_auto_learn" v-model="form.ai_auto_learn" />
+            <label for="ai_auto_learn" class="muted">AI 看图造的词自动按权重填进本任务的白名单并分级（高频一级、低频三级严格）</label>
+          </div>
+          <p class="tip">只有勾选的任务才会被自动填白名单；没勾的任务完全不受影响。已手填的词不会被覆盖。先在「学习 → AI 造词」里让 AI 扫图，扫完自动填进来。</p>
+        </div>
+        <!-- V0.0.85：抓取范围三档（非 adv，菜鸟模式也可见）——替代原来的「深度」数字。 -->
+        <div class="f">
+          <label>抓取范围</label>
+          <div class="inline">
+            <select v-model="form.grab_scope">
+              <option value="page">仅当前页（只抓填的这一页，不翻页）</option>
+              <option value="gallery">当前图集（这个相册翻完，取大图）</option>
+              <option value="site">整站抓取（找站点首页铺开，较慢）</option>
+            </select>
+          </div>
+          <p class="tip">「仅当前页」仅抓取所填网址所在页面；「当前图集」抓取该页面所属相册的全部页面并下载大图（默认推荐）；「整站抓取」从站点首页向外递归，图库较大时耗时较长。</p>
         </div>
         <div class="f adv">
           <label>AI 主题词（白名单，可无限分级）</label>

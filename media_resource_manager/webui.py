@@ -2184,6 +2184,17 @@ class _Handler(BaseHTTPRequestHandler):
             # V0.0.7：学习看板要显示「被你判掉过的词」，并允许删 / 清空。
             if path == "/api/feedback":
                 return self._json(self._api_feedback())
+            # V0.0.88：统一黑名单视图（回避词 = 黑名单，含来源）
+            if path == "/api/blacklist/all":
+                return self._json(self._api_blacklist_all())
+            # V0.0.90：以图搜相册 —— 作业进度查询
+            if path == "/api/imgsearch/job":
+                return self._json(self._api_imgsearch_job())
+            # V0.0.91：以脸搜人物相册 —— 模型状态 / 作业进度
+            if path == "/api/facematch/model":
+                return self._json(self._api_facematch_model())
+            if path == "/api/facematch/job":
+                return self._json(self._api_facematch_job())
             # ---- R230 · 学习开关（R149-B 补全：桌面能勾，Web 之前只能看）----
             # ⚠ 逐字面量列出，理由同上面几组（test_r48_web_features 按字面量判路由）。
             if path == "/api/learn/enabled":
@@ -2461,6 +2472,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(self._api_threshold_apply(self._body()))
             if path == "/api/export/training-kit":
                 return self._json(self._api_training_kit(self._body()))
+            # V0.0.87：统一导出——多选框选中的多个项目打包成一个 zip 下载
+            if path == "/api/export/bundle":
+                return self._api_export_bundle(self._body())
             # ---- V0.0.18：素材集导出前预览 / 通知中心已读与清空（逐字面量列出）----
             if path == "/api/export/kit/preview":
                 return self._json(self._api_export_kit_preview(self._body()))
@@ -2678,6 +2692,16 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(self._api_feedback_remove(self._body()))
             if path == "/api/feedback/clear":
                 return self._json(self._api_feedback_clear(self._body()))
+            # V0.0.90：以图搜相册 —— 启动 / 停止
+            if path == "/api/imgsearch/start":
+                return self._json(self._api_imgsearch_start(self._body()))
+            if path == "/api/imgsearch/stop":
+                return self._json(self._api_imgsearch_stop())
+            # V0.0.91：以脸搜人物相册 —— 启动 / 停止
+            if path == "/api/facematch/start":
+                return self._json(self._api_facematch_start(self._body()))
+            if path == "/api/facematch/stop":
+                return self._json(self._api_facematch_stop())
             # V0.0.7：手动加一个「要找」的词（与桌面看板「加词」同一口径）
             if path == "/api/learn/add-term":
                 return self._json(self._api_learn_add_term(self._body()))
@@ -5708,6 +5732,8 @@ class _Handler(BaseHTTPRequestHandler):
         "use_proxy": "use_proxy",
         "concurrency": "concurrency",
         "max_depth": "max_depth",
+        # V0.0.85：抓取范围三档（专业话术：仅当前页/当前图集/整站抓取）
+        "grab_scope": "grab_scope",
         "delay": "delay",
         "output_dir": "output_dir",
         "auto_run": "auto_run",
@@ -5739,6 +5765,8 @@ class _Handler(BaseHTTPRequestHandler):
         "keyword_subdir": "keyword_subdir",
         "ai_match_mode": "ai_match_mode",
         "ai_exclude_match_mode": "ai_exclude_match_mode",
+        # V0.0.82：任务级「让 AI 学习」开关（AI 造词只填勾了的任务）
+        "ai_auto_learn": "ai_auto_learn",
     }
     _TASK_INT_FIELDS = ("concurrency", "max_depth", "priority", "proxy_id",
                         "rate_limit", "max_pages",
@@ -5748,7 +5776,7 @@ class _Handler(BaseHTTPRequestHandler):
                          "ai_labels", "ai_blacklist", "ai_labels_l2",
                          "ai_labels_l3")
     _TASK_BOOL_FIELDS = ("auto_run", "use_proxy", "ai_enabled",
-                         "ai_label_strict", "keyword_subdir")
+                         "ai_label_strict", "keyword_subdir", "ai_auto_learn")
 
     @staticmethod
     def _as_words(v) -> list[str]:
@@ -5800,6 +5828,10 @@ class _Handler(BaseHTTPRequestHandler):
                 setattr(base, attr, bool(v))
             else:
                 setattr(base, attr, "" if v is None else str(v))
+        # V0.0.85：抓取范围只收三档合法值，垃圾值/老前端漏传一律回退 gallery，
+        # 别让一个拼错的字符串把引擎的路由判定搞崩。
+        if getattr(base, "grab_scope", None) not in ("page", "gallery", "site"):
+            base.grab_scope = "gallery"
         # R173：任务级 UA / Cookie 统一清洗（去换行防请求头注入 + 限长）。
         #   与桌面 GUI 走**同一个函数**，不在这里另写一套：
         #   两端口径一旦漂移，同一份配置从 Web 存和从桌面存行为会不一样。
@@ -6612,6 +6644,7 @@ class _Handler(BaseHTTPRequestHandler):
             "proxy": t.proxy, "proxy_id": t.proxy_id,
             "use_proxy": bool(t.use_proxy),
             "concurrency": t.concurrency, "max_depth": t.max_depth,
+            "grab_scope": getattr(t, "grab_scope", "gallery") or "gallery",
             "delay": t.delay, "output_dir": t.output_dir,
             "auto_run": bool(t.auto_run), "priority": t.priority,
             "ai_enabled": bool(t.ai_enabled),
@@ -6649,6 +6682,8 @@ class _Handler(BaseHTTPRequestHandler):
             "ai_match_mode": getattr(t, "ai_match_mode", "any") or "any",
             "ai_exclude_match_mode":
                 getattr(t, "ai_exclude_match_mode", "any") or "any",
+            # V0.0.82：任务级「让 AI 学习」开关
+            "ai_auto_learn": bool(getattr(t, "ai_auto_learn", False)),
         }}
         # ---- R146-C5：详情模态还要「状态 / 两个张数 / 最近报错」 ----
         # ⚠ 张数口径与 /api/tasks **逐字一致**（taskio.task_progress = 累计、
@@ -6897,6 +6932,142 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
+    def _api_blacklist_all(self):
+        """V0.0.88：统一黑名单视图——所有「不要的词」及来源，一屏看全。
+
+        用户定稿：回避词清单 = 黑名单，和主题词里的排除词是同一个东西。
+        底层采集判定其实早已统一（find_terms.global_terms 的 avoid 已经把
+        全局排除词 + 判退回避词硬词 + 学到的负权词并在一起，运行中热更新
+        也覆盖），这里只补一个**只读的统一视图**，把来源摊开给用户看，
+        绝不改底层账本/热更新逻辑。
+        """
+        try:
+            from . import feedback as fb
+            from . import find_terms as _ft
+
+            items: list[dict] = []
+            seen: set[str] = set()
+
+            def _add(word: str, source: str, detail: str = ""):
+                k = str(word or "").strip().lower()
+                if not k or k in seen:
+                    return
+                seen.add(k)
+                items.append({"word": str(word).strip(), "source": source,
+                              "detail": detail,
+                              "text": self._zh_names([str(word).strip()])[0]})
+
+            # 1) 手工填的全局排除词（设置页「全局排除词」）
+            for w in (getattr(self.cfg, "global_blacklist", None) or []):
+                _add(w, "手工添加", "设置里手填，立即生效")
+
+            # 2) 判退学到的回避词（带次数 + 硬/软状态）
+            for it in fb.list_all(self.db):
+                _add(it.get("word", ""), "判退学到",
+                     f"判退 {it.get('hits', 0)} 次 · "
+                     f"{'下载前拦截' if it.get('hard') else '待审核复核'}")
+
+            # 3) 从图库学到的负权词（不喜欢方向的偏好）
+            _learned_want, learned_avoid = _ft._learned_words(self.db)
+            for w in (learned_avoid or []):
+                _add(w, "图库学到", "从收藏/判退统计得出")
+
+            return {"ok": True, "items": items, "total": len(items),
+                    "shadow": not bool(getattr(
+                        self.cfg, "feedback_auto_harden", False))}
+        except Exception as e:
+            return {"ok": False, "error": str(e), "items": [], "total": 0}
+
+    def _api_imgsearch_job(self):
+        """GET /api/imgsearch/job → 以图搜相册的作业进度/结果。"""
+        try:
+            from . import imgsearch
+            return imgsearch.get_job()
+        except Exception as e:
+            return {"ok": False, "error": str(e), "running": False}
+
+    def _api_imgsearch_start(self, body):
+        """POST /api/imgsearch/start {seed_id|seed_path, url, adapter} → 启动搜索。
+
+        seed_id 优先（库内图片 id，自动查真实路径，避免前端乱传路径）；
+        也接受 seed_path 供高级用法。url 是要搜索的站点网址。
+        """
+        from . import imgsearch
+        b = body if isinstance(body, dict) else {}
+        url = str(b.get("url") or "").strip()
+        if not url.startswith(("http://", "https://")):
+            return {"ok": False, "error": "请填一个完整的网址（http/https 开头）"}
+        seed_id = b.get("seed_id")
+        seed_path = str(b.get("seed_path") or "").strip()
+        if not seed_path and seed_id:
+            try:
+                from .repo import get_image
+                rec = get_image(self.db, int(seed_id))
+                if rec is None:
+                    return {"ok": False, "error": "找不到这张图"}
+                seed_path = str(rec.path or "")
+            except Exception as e:                     # noqa: BLE001
+                return {"ok": False, "error": f"读取图片失败：{e}"}
+        if not seed_path:
+            return {"ok": False, "error": "请先选一张库内的图作为参照"}
+        # 代理：用全局代理兜底（跟采集任务同口径）
+        proxy = str(getattr(self.cfg, "proxy", "") or "") or None
+        return imgsearch.start(
+            seed_path=seed_path, entry_url=url,
+            adapter_name=str(b.get("adapter") or ""),
+            proxy=proxy)
+
+    def _api_imgsearch_stop(self):
+        """POST /api/imgsearch/stop → 停止当前搜索。"""
+        from . import imgsearch
+        return {"ok": imgsearch.stop_job()}
+
+    # ---- V0.0.91：以脸搜人物相册（模型自备，通用功能）--------------------
+    def _api_facematch_model(self):
+        """GET /api/facematch/model → 人脸模型是否就绪 + 中文安装指引。"""
+        try:
+            from . import facematch
+            return facematch.check_model()
+        except Exception as e:
+            return {"ready": False, "note": str(e)}
+
+    def _api_facematch_job(self):
+        """GET /api/facematch/job → 作业进度/结果。"""
+        try:
+            from . import facematch
+            return facematch.get_job()
+        except Exception as e:
+            return {"ok": False, "error": str(e), "running": False}
+
+    def _api_facematch_start(self, body):
+        """POST /api/facematch/start {seed_id, url, adapter, threshold}。"""
+        from . import facematch
+        b = body if isinstance(body, dict) else {}
+        url = str(b.get("url") or "").strip()
+        if not url.startswith(("http://", "https://")):
+            return {"ok": False, "error": "请填一个完整的网址（http/https 开头）"}
+        try:
+            from .repo import get_image
+            rec = get_image(self.db, int(b.get("seed_id")))
+            if rec is None:
+                return {"ok": False, "error": "找不到这张图"}
+            seed_path = str(rec.path or "")
+        except Exception as e:                         # noqa: BLE001
+            return {"ok": False, "error": f"读取图片失败：{e}"}
+        proxy = str(getattr(self.cfg, "proxy", "") or "") or None
+        try:
+            threshold = float(b.get("threshold") or facematch.SIM_THRESHOLD)
+        except (TypeError, ValueError):
+            threshold = facematch.SIM_THRESHOLD
+        return facematch.start(seed_path=seed_path, entry_url=url,
+                               adapter_name=str(b.get("adapter") or ""),
+                               proxy=proxy, threshold=threshold)
+
+    def _api_facematch_stop(self):
+        """POST /api/facematch/stop → 停止搜索。"""
+        from . import facematch
+        return {"ok": facematch.stop_job()}
+
     def _api_learn_add_term(self, body):
         """手动加一个「要找」的词 —— 与桌面看板 ``learning_board._add_term``
         **逐条同口径**：权重 2.0、方向 pos、来源 = 用户亲手输入。
@@ -6950,8 +7121,9 @@ class _Handler(BaseHTTPRequestHandler):
                 except Exception:  # noqa: BLE001
                     LOG.exception("autovocab auto-apply failed")
                 res["applied"] = applied
-                # V0.0.81：按频率自动把 AI 词填进任务白名单分级（高频入一级、
-                # 中频二级、低频三级+严格）。只填已有入门票的任务，手填词不动。
+                # V0.0.82：按频率自动把 AI 词填进任务白名单分级（高频入一级、
+                # 中频二级、低频三级+严格）。只填用户勾选了「让 AI 学习」的
+                # 任务，手填词不动；没勾的任务一个词都不碰。
                 graded = {"tasks": 0, "added": 0}
                 try:
                     graded = av.auto_apply_levels(self.db, res)
@@ -8888,6 +9060,111 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception as e:
             return self._json({"ok": False, "error": f"导出失败：{e}"}, 500)
 
+    def _api_export_bundle(self, body):
+        """POST /api/export/bundle {kinds:[...]} → 多类型导出打包成一个 zip。
+
+        V0.0.87「统一导出」：用户在导出页用多选框选要导出的内容（采集报告 /
+        图库索引 / 任务配置 / 偏好 / 日志 / 统计报告），一次点击打成一个 zip
+        下载。相册素材集（训练素材集）需要选目录+预览勾选，仍是独立入口，
+        不在这里。各类型的数据生成**全部复用现有已验证函数**，这里只负责
+        汇总和打包，不重写任何导出逻辑。
+        """
+        import io
+        import zipfile
+
+        b = body if isinstance(body, dict) else {}
+        kinds = b.get("kinds") or []
+        if not isinstance(kinds, list) or not kinds:
+            return self._json({"ok": False, "error": "请先勾选要导出的内容"}, 400)
+        # 允许的导出类型白名单（防止路径注入 / 乱传）
+        allowed = {"report", "index", "tasks", "prefs", "logs", "stats"}
+        kinds = [str(k).strip().lower() for k in kinds if str(k).strip().lower() in allowed]
+        if not kinds:
+            return self._json({"ok": False, "error": "没有有效的导出类型"}, 400)
+
+        period = str(b.get("period") or "week")
+        offset = b.get("offset") or 0
+        try:
+            offset = max(0, int(offset))
+        except (TypeError, ValueError):
+            offset = 0
+
+        buf = io.BytesIO()
+        made: list[str] = []
+        failed: list[str] = []
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            def _add(name: str, data: bytes):
+                zf.writestr(name, data)
+                made.append(name)
+
+            for kind in kinds:
+                try:
+                    if kind == "report":
+                        from . import export_kit as ek
+                        _add("采集报告.mrmx", ek.encrypted(
+                            ek.report_bytes(self.db, period, offset),
+                            str(getattr(self.cfg, "export_passphrase", "") or "")))
+                    elif kind == "index":
+                        from . import export_kit as ek
+                        _add("图库索引.mrmx", ek.encrypted(
+                            ek.gallery_index_bytes(self.db),
+                            str(getattr(self.cfg, "export_passphrase", "") or "")))
+                    elif kind == "tasks":
+                        from . import taskio
+                        data = taskio.build_export_data(self.db, with_progress=True)
+                        _add("任务配置.json",
+                             json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8"))
+                    elif kind == "prefs":
+                        from .data_backup import prefs_payload
+                        rows = self.db.query(
+                            "SELECT task_id, label, weight, seen FROM preferences")
+                        _add("偏好设置.json",
+                             json.dumps(prefs_payload(rows), ensure_ascii=False,
+                                        indent=2).encode("utf-8"))
+                    elif kind == "logs":
+                        from . import export_kit as ek
+                        from . import site_ops as so
+                        _add("操作日志.mrmx", ek.encrypted(
+                            so.audit_log_csv(self.db),
+                            str(getattr(self.cfg, "export_passphrase", "") or "")))
+                    elif kind == "stats":
+                        data = self._stats_report_bytes(period, offset)
+                        if data is not None:
+                            _add("统计报告.csv", data)
+                        else:
+                            failed.append("统计报告")
+                except Exception:                       # noqa: BLE001
+                    failed.append(kind)
+
+        if not made:
+            return self._json(
+                {"ok": False, "error": "导出失败：" + "、".join(failed or kinds)}, 500)
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        note = f"已打包 {len(made)} 项"
+        if failed:
+            note += "（失败：" + "、".join(failed) + "）"
+        return self._send(
+            200, buf.getvalue(), "application/zip",
+            {"Content-Disposition":
+             f'attachment; filename="mrm_export_{ts}.zip"',
+             "X-Export-Note": note.encode("utf-8").hex()})
+
+    def _stats_report_bytes(self, period: str, offset: int):
+        """统计报告 CSV（统一导出 zip 里的一项）；失败返回 None 不拖垮整包。"""
+        try:
+            from . import site_ops as so
+            # 优先复用现成的统计生成函数（若存在）
+            fn = getattr(so, "stats_report_csv", None)
+            if callable(fn):
+                return fn(self.db, period, offset)
+            # 兜底：直接查任务统计出一份简表
+            rows = self.db.query(
+                "SELECT status, COUNT(*) n FROM tasks GROUP BY status")
+            lines = ["状态,数量"] + [f"{r[0]},{r[1]}" for r in rows]
+            return ("\ufeff" + "\n".join(lines)).encode("utf-8")
+        except Exception:                               # noqa: BLE001
+            return None
+
     def _api_training_kit(self, body):
         """POST /api/export/training-kit → 复制合格图成一份可训练的素材集。
 
@@ -9042,11 +9319,12 @@ class _Handler(BaseHTTPRequestHandler):
         """POST /api/app/quit → 请壳程序退出（右下角状态栏那个按钮）。
 
         ⚠ 只设一个线程安全的事件，**不在 HTTP 线程里碰 Qt**：
-          壳（web_shell）用 QTimer 轮询这个事件再走自己的退出链。
-          直接在 HTTP 线程里调 app.quit()/close() 会跨线程操作控件，
-          实测表现是偶发崩溃或窗口关了进程不退。
-        浏览器远程访问没有钩子（进程不在本机界面上），返回中文说明，
-        别让用户点了没反应。
+          宿主（web_shell）用 QTimer 轮询这个事件再走自己的退出链。
+          直接在 HTTP 线程里调 app.quit() 会跨线程操作控件，
+          实测表现是偶发崩溃或进程不退。
+        V0.0.83：去掉 web 壳后，系统浏览器打开的本机页面照样有钩子（托盘宿主
+        启动时设置的），「退出软件」在设置页底部正常可用。真正的远程访问
+        （手机/局域网、进程不在本机）没有钩子，返回中文说明别让用户干等。
         """
         srv = getattr(self.server, "_mrm_webserver", None)
         hook = getattr(srv, "quit_hook", None)

@@ -20,11 +20,16 @@ def db(tmp_path):
     d.close()
 
 
-def _task(db, name="t", levels=None):
+def _task(db, name="t", levels=None, auto_learn=None):
+    """V0.0.82：默认把「让 AI 学习」勾上 —— 本文件测的是分级算法本身，
+    任务级开关的过滤另见 test_v082_ai_auto_learn_task.py。"""
     from media_resource_manager.models import TaskConfig
     from media_resource_manager.repo import save_task
+    if auto_learn is None:
+        auto_learn = True
     t = TaskConfig(id=None, name=name, adapter_name="",
-                   ai_label_levels=levels or [["入门票"]])
+                   ai_label_levels=levels or [["入门票"]],
+                   ai_auto_learn=auto_learn)
     t.id = save_task(db, t)
     return t
 
@@ -63,14 +68,16 @@ def test_auto_apply_levels_basic(db):
     assert stricts[0] is False, "一级永远不严格"
 
 
-def test_skips_task_without_level1(db):
+def test_skips_unchecked_task(db):
+    """V0.0.82：没勾「让 AI 学习」的任务一律不填（默认关）。"""
     from media_resource_manager import auto_vocab as av
     from media_resource_manager.models import TaskConfig
-    from media_resource_manager.repo import save_task, get_task
-    t = TaskConfig(id=None, name="no-l1", adapter_name="", ai_label_levels=[[]])
+    from media_resource_manager.repo import save_task
+    t = TaskConfig(id=None, name="unchecked", adapter_name="",
+                   ai_label_levels=[["入门票"]], ai_auto_learn=False)
     t.id = save_task(db, t)
     out = av.auto_apply_levels(db, _result([("高频词", 100)]))
-    assert out["tasks"] == 0, "没入门票的任务不该被填分级"
+    assert out["tasks"] == 0, "没勾选的任务不该被填分级"
 
 
 def test_idempotent_and_protects_user_words(db):

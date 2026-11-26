@@ -105,6 +105,19 @@ def resolve_max_pages(task=None, rule=None, cfg=None) -> int:
     return 0
 
 
+def resolve_grab_scope(task=None) -> str:
+    """V0.0.85：抓取范围三档，只收 page/gallery/site，默认 gallery。
+
+    三档语义（专业话术：仅当前页 / 当前图集 / 整站抓取）：
+      · page    —— 只抓填的网址那一页，不跟翻页、不往外铺（max_pages 强制 1）
+      · gallery —— 只抓这个相册，翻页跟完取大图（现状，默认）
+      · site    —— 入口自动映射到分类/热门页，向外铺开（depth 至少 3）
+    老任务/脏值一律 gallery（原默认抓法），保证升级后行为不突变。
+    """
+    v = str(getattr(task, "grab_scope", "gallery") or "gallery").strip().lower()
+    return v if v in ("page", "gallery", "site") else "gallery"
+
+
 def _task_size_limit(task_val, cfg_val) -> int:
     """【R117 P1-4】图片最小宽/高/字节：任务级 > 全局（0=不限），取正整数。
 
@@ -815,8 +828,16 @@ class Engine:
         fetcher = self._make_fetcher(task, rule, proxy_url)
 
         entries = task.entry_urls or (rule.entry_urls if rule else [])
+        # V0.0.85：抓取范围三档贯穿路由。page=只一页（强制自研+页数1，
+        # 绕开 gallery-dl 的整图集语义）；site=整站（入口映射+加深 depth）；
+        # gallery=现状默认，一个字不改。
+        grab_scope = resolve_grab_scope(task)
+        if grab_scope != "gallery":
+            LOG.info("抓取范围=%s（%s）", grab_scope,
+                     {"page": "仅当前页", "gallery": "当前图集",
+                      "site": "整站抓取"}[grab_scope])
         from .backends.gallery_dl import GalleryDLBackend, supports, installed
-        from .crawler.site_entries import map_entry, supported_shapes
+        from .crawler.site_entries import map_entry, site_home, supported_shapes
         # V0.0.4：拿「要找什么」的词去站内找图。以前用户填了网址，软件就把
         # 站上能翻到的图全抓回来再挑，「学到的哆啦A梦」从没变成去找图的词。
         # 只在已知支持按词找图的站点 + 用户填的是整站入口时才换；
@@ -834,14 +855,36 @@ class Engine:
         # 用户填 https://www.pornpics.com/ 是表达「我要整站」，这是最自然的
         # 输入；gallery-dl 只认特定 URL 形状，以前这里静默退回自研爬虫 →
         # 站点回 JS 空壳 → 0 图 + 误导性报错。现在先尝试映射，映射成功走快路径。
-        _mapped: list[str] = []
-        for _u in entries:
-            _m = map_entry(_u)
-            _mapped.append(_m or _u)
-        if _mapped != list(entries):
-            LOG.info("入口映射: %s → %s（全站入口）", entries, _mapped)
-            entries = _mapped
+        if grab_scope == "site":
+            # 整站档：无论用户填的是相册/帖子/图片页，一律退到站点首页，
+            # 让 Discovery 从这个根向外铺开（配合下面加深的 depth）。
+            _home: list[str] = []
+            for _u in entries:
+                _h = site_home(_u)
+                if _h and _h not in _home:
+                    _home.append(_h)
+                elif not _h:
+                    _home.append(_u)
+            if _home and _home != list(entries):
+                LOG.info("整站抓取：入口 %s → 站点首页 %s", entries, _home)
+                entries = _home
+        elif grab_scope == "gallery":
+            # 当前图集档（默认）：保留原来的裸首页→全站入口映射，行为零变化。
+            _mapped: list[str] = []
+            for _u in entries:
+                _m = map_entry(_u)
+                _mapped.append(_m or _u)
+            if _mapped != list(entries):
+                LOG.info("入口映射: %s → %s（全站入口）", entries, _mapped)
+                entries = _mapped
+        # page 档：不映射入口（保持用户填的那一页原样），下面强制走自研+页数1。
         supported_here = installed() and any(supports(u) for u in entries)
+        if grab_scope == "page":
+            # gallery-dl 的语义是「把整个图集抓完」，做不到「只抓一页」；
+            # 所以仅当前页档强制走自研爬虫，由 Discovery 的 max_pages=1 精确控制。
+            if supported_here:
+                LOG.info("仅当前页档：绕开 gallery-dl 整图集抓取，改走自研只取一页")
+            supported_here = False
         LOG.info("路由判定: gallery-dl 快路径=%s (installed=%s) 入口数=%d",
                   supported_here, installed(), len(entries))
         if not supported_here and installed():
@@ -862,7 +905,22 @@ class Engine:
             # 快路径的提前 return **之后**，走快路径时看图模型根本没准备好，
             # 主题词、排除词一个都没跑。两条路现在共用同一套准备动作。
             self._prepare_ai(task, rep)
-            return await self._run_via_gallery_dl(task, rule, entries, rep)
+            gd_rep = await self._run_via_gallery_dl(task, rule, entries, rep)
+            # V0.0.84（2026-11-24）：快路径一张图没下（站点 Cloudflare/改版
+            # 让 gallery-dl 的通用提取器失效）时，若本任务有**专用适配器规则**，
+            # 回退到自研爬虫再试一次 —— 实测 konachan 走代理页面能拿到 207KB、
+            # 规则选择器命中 40 个相册链接，专用规则本来就能抓，之前被快路径
+            # 抢先 return 白白判失败。只有"0 张图"才回退，别把部分成功冲掉。
+            has_own_rule = rule is not None or bool(
+                getattr(self.cfg, "adapter_auto_match", True))
+            if gd_rep.downloaded == 0 and has_own_rule:
+                LOG.warning("gallery-dl 快路径 0 张图，回退专用适配器重试：%s",
+                            task.name)
+                rep.errors.clear()               # 抹掉 403/Challenge 等误导信息
+                rep.failed = 0
+                # 不 return：让流程继续走到下面的自动匹配 + 自研爬虫。
+            else:
+                return gd_rep
 
         # R252：用户把适配器选成「自动」时，按**域名**兜底匹配一条规则。
         # 为什么放在 gallery-dl 判定**之后**：快路径优先是既定契约
@@ -969,16 +1027,27 @@ class Engine:
             except Exception:
                 LOG.debug("F9 页面账本记 pending 失败（忽略）", exc_info=True)
 
-        disc = Discovery(fetcher, runner, base_domain=domain_of(rule.base_url),
-                         max_depth=task.max_depth, strategy="bfs",
+        # V0.0.85 三档：page 只取一页（页数硬限 1、深度 0 不外铺）；
+        # site 加深铺开（深度至少 3）；gallery 用任务原值，行为零变化。
+        eff_depth = task.max_depth
+        eff_pages = resolve_max_pages(task, rule, self.cfg)
+        if grab_scope == "page":
+            eff_depth, eff_pages = 0, 1
+        elif grab_scope == "site":
+            eff_depth = max(eff_depth, 3)
+        # 整站档入口已被换成站点首页，Discovery 的种子也要跟着用 entries；
+        # 其余档维持原来的 task.entry_urls（与映射前一致）。
+        disc_entries = entries if grab_scope == "site" else (task.entry_urls or rule.entry_urls)
+        _seed_host = domain_of(entries[0]) if grab_scope == "site" and entries else domain_of(rule.base_url)
+        disc = Discovery(fetcher, runner, base_domain=_seed_host,
+                         max_depth=eff_depth, strategy="bfs",
                          on_page=on_page, on_warning=warnings.append,
                          on_discover=on_discover, known_pages=known_pages,
                          # 页数上限：任务级优先（每个任务自己设，0=不限）→
                          # 规则可单独收紧（如 uuss4khd 首页翻页有 3000+ 页）→
                          # 最后才回退全局「新建任务默认页数」。
-                         max_pages=resolve_max_pages(task, rule, self.cfg))
-        discovery_run = asyncio.create_task(
-            disc.run(task.entry_urls or rule.entry_urls))
+                         max_pages=eff_pages)
+        discovery_run = asyncio.create_task(disc.run(disc_entries))
 
         n_workers = max(1, task.concurrency)
 
