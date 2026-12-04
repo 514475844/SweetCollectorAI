@@ -4232,7 +4232,7 @@ class _Handler(BaseHTTPRequestHandler):
             args.append(limit + 1)
             sql = (
                 "SELECT id, path, tags, score, blacklisted, in_quarantine, "
-                "needs_review, favorite, source_url, width, height, bytes, "
+                "needs_review, favorite, source_url, page_url, width, height, bytes, "
                 "collected_at, review_reason, ai_state FROM images "
                 f"WHERE {where} ORDER BY {order} LIMIT ?")
         elif _up:
@@ -4244,7 +4244,7 @@ class _Handler(BaseHTTPRequestHandler):
             args.append(limit + 1)
             sql = (
                 "SELECT id, path, tags, score, blacklisted, in_quarantine, "
-                "needs_review, favorite, source_url, width, height, bytes, "
+                "needs_review, favorite, source_url, page_url, width, height, bytes, "
                 "collected_at, review_reason, ai_state FROM images "
                 "WHERE " + where + " ORDER BY id ASC LIMIT ?")
         else:
@@ -4252,7 +4252,7 @@ class _Handler(BaseHTTPRequestHandler):
             args.extend([limit + 1, off])
             sql = (
                 "SELECT id, path, tags, score, blacklisted, in_quarantine, "
-                "needs_review, favorite, source_url, width, height, bytes, "
+                "needs_review, favorite, source_url, page_url, width, height, bytes, "
                 "collected_at, review_reason, ai_state FROM images "
                 f"WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?")
         rows = self.db.query(sql, tuple(args))
@@ -4306,6 +4306,8 @@ class _Handler(BaseHTTPRequestHandler):
             "orig_url": f"/orig/{r['id']}",
             # 第 30/37 项：来源网址 + 尺寸 + 采集时间（灯箱与信息面板要用）。
             "source_url": r["source_url"] if "source_url" in r.keys() else "",
+            # V0.0.95：来源页（相册/详情网页），右键「打开来源页」优先用它。
+            "page_url": (r["page_url"] if "page_url" in r.keys() else "") or "",
             "width": r["width"] if "width" in r.keys() else None,
             "height": r["height"] if "height" in r.keys() else None,
             "bytes": r["bytes"] if "bytes" in r.keys() else None,

@@ -52,6 +52,7 @@ def save_task(db: Database, t: TaskConfig) -> int:
     if t.id is None:
         cols = ["name", "adapter_name", "entry_urls", "keywords", "blacklist",
                 "proxy", "proxy_id", "use_proxy", "concurrency", "max_depth",
+                "grab_scope",
                 "delay", "output_dir", "auto_run", "status", "is_template",
                 "parent_id", "priority", "ai_enabled", "ai_labels",
                 "ai_blacklist", "ai_threshold", "ai_match_mode",
@@ -60,10 +61,13 @@ def save_task(db: Database, t: TaskConfig) -> int:
                 "rate_limit", "allowed_hours", "max_pages",
                 "ai_labels_l2", "ai_labels_l3", "ai_label_strict",
                 "ai_label_levels", "ai_label_strict_levels",
-                "keyword_subdir", "user_agent", "cookie"]
+                "keyword_subdir", "user_agent", "cookie",
+                "ai_auto_learn"]
         vals = (t.name, t.adapter_name, _jdump(t.entry_urls), _jdump(t.keywords),
                 _jdump(t.blacklist), t.proxy, t.proxy_id, _num(t.use_proxy),
-                _num(t.concurrency), _num(t.max_depth), _flt(t.delay),
+                _num(t.concurrency), _num(t.max_depth),
+                (getattr(t, "grab_scope", "gallery") or "gallery"),
+                _flt(t.delay),
                 t.output_dir, _num(t.auto_run), _status_value(t),
                 _num(t.is_template), t.parent_id, _num(t.priority),
                 _num(t.ai_enabled), _jdump(t.ai_labels), _jdump(t.ai_blacklist),
@@ -80,7 +84,8 @@ def save_task(db: Database, t: TaskConfig) -> int:
                 # R173：任务级 UA 与站点 Cookie —— 以前这两项中 cookie 只在
                 # 内存里（engine 的 getattr 常年读空气），已按订单正式落库。
                 (getattr(t, "user_agent", "") or ""),
-                (getattr(t, "cookie", "") or ""))
+                (getattr(t, "cookie", "") or ""),
+                int(bool(getattr(t, "ai_auto_learn", False))))
         cur = db.execute(
             "INSERT INTO tasks ({}) VALUES ({})".format(
                 ", ".join(cols), ", ".join("?" * len(vals))), vals)
@@ -88,7 +93,7 @@ def save_task(db: Database, t: TaskConfig) -> int:
     db.execute(
             """UPDATE tasks SET name=?, adapter_name=?, entry_urls=?, keywords=?,
                blacklist=?, proxy=?, proxy_id=?, use_proxy=?, concurrency=?, max_depth=?,
-               delay=?, output_dir=?, auto_run=?, status=?, is_template=?, parent_id=?,
+               grab_scope=?, delay=?, output_dir=?, auto_run=?, status=?, is_template=?, parent_id=?,
                priority=?, ai_enabled=?, ai_labels=?, ai_blacklist=?, ai_threshold=?,
                ai_match_mode=?, ai_exclude_match_mode=?,
                min_width=?, min_height=?,                min_bytes=?, max_bytes=?, schedule_at=?,
@@ -96,11 +101,13 @@ def save_task(db: Database, t: TaskConfig) -> int:
                ai_labels_l3=?, ai_label_strict=?,
                ai_label_levels=?, ai_label_strict_levels=?,
                keyword_subdir=?, last_error=?, last_run_at=?,
-               user_agent=?, cookie=?,
+               user_agent=?, cookie=?, ai_auto_learn=?,
                updated_at=datetime('now') WHERE id=?""",
             (t.name, t.adapter_name, _jdump(t.entry_urls), _jdump(t.keywords),
              _jdump(t.blacklist), t.proxy, t.proxy_id, _num(t.use_proxy),
-             _num(t.concurrency), _num(t.max_depth), _flt(t.delay),
+             _num(t.concurrency), _num(t.max_depth),
+             (getattr(t, "grab_scope", "gallery") or "gallery"),
+             _flt(t.delay),
              t.output_dir, _num(t.auto_run), _status_value(t),
              _num(t.is_template), t.parent_id, _num(t.priority),
              _num(t.ai_enabled), _jdump(t.ai_labels), _jdump(t.ai_blacklist),
@@ -120,7 +127,8 @@ def save_task(db: Database, t: TaskConfig) -> int:
              # R173：任务级 UA / Cookie 正式落库（列位置在 last_run_at 之后、
              # id 之前，参数顺序必须与之逐一对应，别插错位）。
              (getattr(t, "user_agent", "") or ""),
-             (getattr(t, "cookie", "") or ""), t.id),
+             (getattr(t, "cookie", "") or ""),
+             int(bool(getattr(t, "ai_auto_learn", False))), t.id),
         )
     return t.id
 
@@ -136,7 +144,12 @@ def _task_from_row(r) -> TaskConfig:
         entry_urls=json.loads(r["entry_urls"]), keywords=json.loads(r["keywords"]),
         blacklist=json.loads(r["blacklist"]), proxy=r["proxy"],
         use_proxy=bool(r["use_proxy"]), concurrency=r["concurrency"],
-        max_depth=r["max_depth"], delay=r["delay"], output_dir=r["output_dir"],
+        max_depth=r["max_depth"],
+        # V0.0.85：老库无列时按 gallery（当前图集）—— 与原默认抓法一致。
+        grab_scope=(r["grab_scope"] if "grab_scope" in r.keys()
+                    and r["grab_scope"] in ("page", "gallery", "site")
+                    else "gallery"),
+        delay=r["delay"], output_dir=r["output_dir"],
         auto_run=bool(r["auto_run"]), status=TaskStatus(r["status"]),
         is_template=bool(r["is_template"]), parent_id=r["parent_id"],
         proxy_id=r["proxy_id"] if "proxy_id" in r.keys() else None,
@@ -179,6 +192,9 @@ def _task_from_row(r) -> TaskConfig:
         # 老库还没这一列时按 False（= 站内扁平，跟以前一致）
         keyword_subdir=(bool(r["keyword_subdir"])
                          if "keyword_subdir" in r.keys() else False),
+        # V0.0.82：老库无列时按 False（不自动学，行为与之前一致）。
+        ai_auto_learn=(bool(r["ai_auto_learn"])
+                       if "ai_auto_learn" in r.keys() else False),
         # R173：任务级 UA / Cookie 读回（老库无列时按 ""，行为与之前一致）。
         #   user_agent 空 = 用全局 cfg.user_agent；cookie 空 = 不额外发 Cookie。
         user_agent=((r["user_agent"] or "")
@@ -343,22 +359,24 @@ def upsert_image(db: Database, rec: ImageRecord) -> int:
                 """UPDATE images SET sha256=?, phash=?, width=?, height=?, bytes=?,
                    path=?, tags=?, score=?, blacklisted=?, in_quarantine=?, rating=?,
                    favorite=?, needs_review=?, fmt=?, taken_at=?,
-                   review_reason=CASE WHEN ?='' THEN COALESCE(review_reason,'') ELSE ? END
+                   review_reason=CASE WHEN ?='' THEN COALESCE(review_reason,'') ELSE ? END,
+                   page_url=CASE WHEN ?='' THEN COALESCE(page_url,'') ELSE ? END
                    WHERE id=?""",
                 (rec.sha256, rec.phash, rec.width, rec.height, rec.bytes,
                  rec.path, tags, rec.score, int(rec.blacklisted),
                  int(rec.in_quarantine), rec.rating, int(rec.favorite),
                  int(rec.needs_review), rec.fmt, rec.taken_at,
-                 rec.review_reason or "", rec.review_reason or "", iid),
+                 rec.review_reason or "", rec.review_reason or "",
+                 rec.page_url or "", rec.page_url or "", iid),
             )
             return iid
         cur = db.execute(
             """INSERT INTO images
-               (task_id, source_url, sha256, phash, width, height, bytes, path,
+               (task_id, source_url, page_url, sha256, phash, width, height, bytes, path,
                 tags, score, blacklisted, in_quarantine, rating, favorite,
                 needs_review, fmt, taken_at, review_reason)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (rec.task_id, rec.source_url, rec.sha256, rec.phash, rec.width,
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (rec.task_id, rec.source_url, rec.page_url or "", rec.sha256, rec.phash, rec.width,
              rec.height, rec.bytes, rec.path, tags, rec.score,
              int(rec.blacklisted), int(rec.in_quarantine), rec.rating,
              int(rec.favorite), int(rec.needs_review), rec.fmt, rec.taken_at,
@@ -383,6 +401,7 @@ def get_image(db: Database, image_id: int) -> Optional[ImageRecord]:
         review_reason=(r["review_reason"]
                        if "review_reason" in r.keys() else "") or "",
         fmt=r["fmt"], taken_at=r["taken_at"],
+        page_url=(r["page_url"] if "page_url" in r.keys() else "") or "",
     )
 
 

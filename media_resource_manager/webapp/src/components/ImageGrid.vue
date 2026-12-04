@@ -472,13 +472,19 @@ function onCardContext(e, it) {
     { label: '不喜欢…' + (n > 1 ? `（${n} 张）` : ''), icon: 'thumbs-down', onClick: () => act('dislike', targetIds()) },
     { label: '复制图片地址', icon: 'copy', onClick: () => copyText(it.orig_url || it.url) },
     { label: '在文件夹中显示', icon: 'folder-open', onClick: () => revealInFolder(it.id) },
-    { label: it.source_url ? '打开来源页' : '（无来源页）', icon: 'external-link',
-      disabled: !it.source_url,
-      onClick: () => it.source_url && window.open(it.source_url, '_blank', 'noopener') },
+    { label: sourcePageOf(it) ? '打开来源页' : '（无来源页）', icon: 'external-link',
+      disabled: !sourcePageOf(it),
+      onClick: () => { const u = sourcePageOf(it); if (u) window.open(u, '_blank', 'noopener') } },
     { label: '下载原图', icon: 'download', onClick: () => download(it) },
     { label: '删除' + (n > 1 ? `（${n} 张）` : ''), icon: 'trash', danger: true, onClick: () => act('delete', targetIds()) },
   ]
   showContextMenu(e.clientX, e.clientY, items)
+}
+
+// V0.0.95：来源页 = 发现这张图的相册/详情网页，不是图片直链。
+// 新库写入 page_url；老库没这列就回退 source_url（不倒退）。
+function sourcePageOf(it) {
+  return String(it?.page_url || it?.source_url || '')
 }
 
 async function copyText(s) {
@@ -1495,8 +1501,8 @@ const likeLabel = computed(() =>
             <Icon name="thumbs-down" :size="14" />不喜欢</button>
           <a class="btn sm" :href="lb.orig_url || lb.url" :download="''">
             <Icon name="download" :size="14" />下载</a>
-          <a v-if="lb.source_url" class="btn sm ghost" :href="lb.source_url"
-             target="_blank" rel="noopener"><Icon name="external-link" :size="14" />原页</a>
+          <a v-if="sourcePageOf(lb)" class="btn sm ghost" :href="sourcePageOf(lb)"
+             target="_blank" rel="noopener"><Icon name="external-link" :size="14" />来源页</a>
           <button class="btn sm danger" :disabled="busy" @click="act('delete', [lb.id])">
             <Icon name="trash" :size="14" />删除</button>
           <button class="btn sm ghost" @click="closeLightbox"><Icon name="x" :size="14" />关闭</button>

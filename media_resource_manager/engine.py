@@ -1419,7 +1419,7 @@ class Engine:
                 tags=[t for t in task.keywords if t],
                 blacklisted=True, in_quarantine=True, needs_review=True,
                 review_reason=_reasons.HIT_BLACKLIST,
-                fmt=fmt, taken_at=taken_at)
+                fmt=fmt, taken_at=taken_at, page_url=page_url or "")
             upsert_image(self.db, self._stage_to_review(_rec))
             return
         # 敏感图本地模糊（#35，可选）：命中敏感词 → 另存模糊版入库，
@@ -1439,7 +1439,7 @@ class Engine:
                             width=out.width, height=out.height,
                             bytes=out.bytes, path=str(out.path),
                             tags=_tag_list, in_quarantine=True,
-                            fmt=fmt, taken_at=taken_at))
+                            fmt=fmt, taken_at=taken_at, page_url=page_url or ""))
                         out.path = dst
                         rep.blurred += 1
                         self.db.audit("blur", "sensitive", img_url, str(dst))
@@ -1458,6 +1458,7 @@ class Engine:
                 in_quarantine=True, needs_review=True,
                 review_reason=_reasons.humanize(
                     f"{out.bytes} > {self.cfg.max_bytes}"),
+                page_url=page_url or "",
                 fmt=fmt, taken_at=taken_at)
             upsert_image(self.db, self._stage_to_review(_rec))
             return
@@ -1479,7 +1480,7 @@ class Engine:
                 tags=[t for t in task.keywords if t],
                 in_quarantine=True, needs_review=True,
                 review_reason=_reasons.humanize(note),
-                fmt=fmt, taken_at=taken_at)
+                fmt=fmt, taken_at=taken_at, page_url=page_url or "")
             upsert_image(self.db, self._stage_to_review(_rec))
             return
         # 重复内容处理（V0.0.5 定稿口径）：
@@ -1515,7 +1516,7 @@ class Engine:
                           sha256=out.sha256, phash=out.phash,
                           width=out.width, height=out.height,
                           bytes=out.bytes, path=str(out.path), tags=tags,
-                          fmt=fmt, taken_at=taken_at)
+                          fmt=fmt, taken_at=taken_at, page_url=page_url or "")
         decision, note = await self._to_thread(
             self._apply_ai, task, rec, out.path, rep)
         if decision == "keep":

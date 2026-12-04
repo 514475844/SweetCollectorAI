@@ -41,13 +41,26 @@ def _result(words):
 
 # ── 频率→分级映射 ──────────────────────────────────────────────────────
 def test_freq_to_level_mapping():
+    """V0.0.94：级数由学到的词数自动判断（100 词 → 4 级），不再写死三级。"""
     from media_resource_manager.auto_vocab import _freq_to_level
     lv, strict = _freq_to_level(0, 100)
     assert (lv, strict) == (1, False), "排名最前(高频)应进一级且不挂严格"
     lv, strict = _freq_to_level(25, 100)
-    assert (lv, strict) == (2, False), "中段应进二级不严格"
-    lv, strict = _freq_to_level(80, 100)
-    assert (lv, strict) == (3, True), "靠后(低频)应进三级并挂严格"
+    assert (lv, strict) == (2, False), "中段应进靠前级不严格"
+    lv, strict = _freq_to_level(99, 100)
+    assert (lv, strict) == (4, True), "最后一名应进末级并挂严格"
+
+
+def test_auto_level_count_scales_with_word_count():
+    """V0.0.94：软件自己判断需要几级 —— 词少少分、词多多分、封顶 20。"""
+    from media_resource_manager import auto_vocab as av
+    assert av.auto_level_count(3) == 2, "至少 2 级（入门票 + 细分层）"
+    assert av.auto_level_count(100) == 4, "约每 25 词加一级"
+    assert av.auto_level_count(600) == av.AUTO_LV_MAX_LEVELS == 20, "封顶 20 级"
+    # 每级容量随级数走，不再是写死的 40/60/120
+    caps = av.auto_level_caps(100)
+    assert set(caps) == {1, 2, 3, 4}
+    assert all(c > 0 for c in caps.values())
 
 
 def test_auto_apply_levels_basic(db):
@@ -62,9 +75,9 @@ def test_auto_apply_levels_basic(db):
     levels = lvl.levels_of(t2)
     stricts = lvl.stricts_of(t2)
     assert "高频词" in levels[0], "高频词应在一级"
-    assert "中频词" in levels[1], "中频词应在二级"
-    assert "低频词" in levels[2], "低频词应在三级"
-    assert stricts[2] is True, "三级应挂严格"
+    # 3 个词 → 自动判 2 级：低频词落末级（第 2 级）并挂严格
+    assert "低频词" in levels[1], "低频词应在末级（第 2 级）"
+    assert stricts[1] is True, "末级应挂严格"
     assert stricts[0] is False, "一级永远不严格"
 
 
@@ -122,8 +135,8 @@ def test_callback_wired():
 
 
 def test_default_mapping_documented():
-    """默认映射：高频宽松、低频严格（用户认可的方向）。"""
+    """默认映射：高频宽松、低频严格；级数随词量自动判断。"""
     from media_resource_manager import auto_vocab as av
-    assert 0 < av.AUTO_LV_L1_RATIO < av.AUTO_LV_L1_RATIO + av.AUTO_LV_L2_RATIO < 1
-    assert av.AUTO_LV_L1_CAP <= av.AUTO_LV_L2_CAP <= av.AUTO_LV_L3_CAP
+    assert av.AUTO_LV_PER_LEVEL >= 1 and av.AUTO_LV_CAP_MARGIN >= 0
+    assert 2 <= av.AUTO_LV_MIN_LEVELS <= av.AUTO_LV_MAX_LEVELS
     assert av.AUTO_MIN_HITS >= 1

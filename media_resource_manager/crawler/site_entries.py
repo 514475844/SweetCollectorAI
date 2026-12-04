@@ -122,6 +122,28 @@ def map_entry(url: str) -> Optional[str]:
     return None
 
 
+def site_home(url: str) -> Optional[str]:
+    """V0.0.85「整站抓取」：从任意网址取该站首页，作为向外铺开的种子。
+
+    与 map_entry 的区别：map_entry 只认裸首页/裸列表且需命中映射表；这里对
+    **任意深度的网址**（具体相册/帖子/图片页）都能退到站点根，供整站档使用。
+    纯字符串处理、不联网。带端口的保留端口，丢弃 path/query/fragment。
+    """
+    if not url:
+        return None
+    try:
+        sp = urlsplit(url.strip())
+    except Exception:
+        return None
+    scheme = (sp.scheme or "https").lower()
+    if scheme not in ("http", "https"):
+        scheme = "https"
+    host = sp.netloc or sp.hostname or ""
+    if not host:
+        return None
+    return urlunsplit((scheme, host, "/", "", ""))
+
+
 def supported_shapes(url: str, limit: int = 6) -> list[str]:
     """该站在 gallery-dl 里支持的 URL 形状（用它自带的 example，离线）。"""
     if not url:

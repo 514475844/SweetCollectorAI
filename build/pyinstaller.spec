@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 # ══════════════════════════════════════════════════════════════════════
 # pyinstaller.spec — MediaResourceManager（Sweet采集AI版）onedir 打包
-# 当前版本 V0.0.92（护栏 test_v038_shell_polish::test_version_bumped 校验）
+# 当前版本 V0.0.95（护栏 test_v038_shell_polish::test_version_bumped 校验）
 # V0.0.36 废除旧桌面 exe（唯一入口 = SweetWeb，护栏 test_v036 校验）
 #
 # 用法（必须从项目根目录执行，或在 build_nodel.py 驱动下自动执行）：

@@ -32,7 +32,8 @@ _SHOW_REASONS = (
 
 def build_tray(app, on_show, on_pause, on_quit,
                on_start_all=None, on_stop_all=None,
-               on_hide=None) -> QSystemTrayIcon:
+               on_hide=None, show_label="显示主窗口",
+               on_shortcut=None) -> QSystemTrayIcon:
     """Build the tray icon.
 
     ``on_start_all`` / ``on_stop_all`` are optional; when supplied the tray
@@ -41,6 +42,9 @@ def build_tray(app, on_show, on_pause, on_quit,
 
     ``on_hide`` (R138) is optional; when supplied the menu gains
     「隐藏到托盘」, i.e. 手动把窗口收进后台而不退出进程。
+
+    ``show_label`` (V0.0.83) 默认「显示主窗口」保持老行为；去掉内置窗口后
+    puppeteer 形态传「打开网页界面」，菜单语义才对得上（点了是弹浏览器）。
     """
     tray = QSystemTrayIcon(app)
     p = icon_path()
@@ -53,7 +57,7 @@ def build_tray(app, on_show, on_pause, on_quit,
     # Qt 侧 tray 不接管菜单所有权，Python 侧我们自己在 tray 上留一份引用。
     menu = QMenu()
     acts = {}
-    a_show = QAction("显示主窗口")
+    a_show = QAction(show_label)
     a_show.triggered.connect(on_show)
     menu.addAction(a_show)
     acts["show"] = a_show
@@ -82,6 +86,13 @@ def build_tray(app, on_show, on_pause, on_quit,
     a_pause.triggered.connect(on_pause)
     menu.addAction(a_pause)
     acts["pause"] = a_pause
+    # V0.0.89：创建/删除桌面快捷方式挪到托盘右键（网页管不到 Windows 快捷方式）
+    if on_shortcut is not None:
+        a_shortcut = QAction("创建/删除桌面快捷方式")
+        a_shortcut.setToolTip("在桌面上放一个启动本软件的图标，再点一次可删除")
+        a_shortcut.triggered.connect(on_shortcut)
+        menu.addAction(a_shortcut)
+        acts["shortcut"] = a_shortcut
     menu.addSeparator()
     a_quit = QAction("退出")
     a_quit.setToolTip("真正退出程序（会先安全收尾）")

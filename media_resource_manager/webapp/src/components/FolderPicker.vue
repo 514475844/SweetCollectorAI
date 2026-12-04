@@ -108,7 +108,7 @@ watch(() => props.open, (v) => {
         <span class="sp"></span>
         <button class="btn sm" @click="$emit('close')">取消</button>
         <button class="btn sm primary" :disabled="!cur" @click="$emit('picked', cur)">
-          <Icon name="check" :size="13" />就用这个文件夹
+          <Icon name="check" :size="13" />选用此目录
         </button>
       </div>
     </div>
@@ -118,7 +118,10 @@ watch(() => props.open, (v) => {
 
 <style scoped>
 .fp-mask {
-  position: fixed; inset: 0; z-index: 60;
+  /* 目录选择器会被「新建/编辑任务」调用，任务对话框遮罩是 z-index:70。
+     这里若低于它，弹窗虽然开了却被压在对话框底下——用户点了浏览
+     什么也看不见，以为按钮坏了。必须高于所有会打开它的对话框。 */
+  position: fixed; inset: 0; z-index: 110;
   background: rgba(15, 12, 30, .38);
   display: flex; align-items: center; justify-content: center; padding: 20px;
 }

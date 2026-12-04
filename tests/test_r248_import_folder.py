@@ -424,7 +424,7 @@ def test_folder_picker_only_lists_dirs():
     assert "api.fsList" in s
     # 只列目录是服务端保证的；前端不该自己去过滤 files 字段
     assert "d.path" in s and "上一级" in s
-    assert "就用这个文件夹" in s
+    assert "选用此目录" in s, "V0.0.94：按钮文案改成书面语"
 
 
 def test_api_has_import_endpoints():

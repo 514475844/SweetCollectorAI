@@ -622,23 +622,27 @@ def auto_apply_scan(db, result: dict | None = None) -> dict:
     return {"ok": True, "added": added, "updated": updated, "skipped": skipped}
 
 
-# ── V0.0.81：AI 造词自动分级入任务白名单 ────────────────────────────────
+# ── V0.0.81 → V0.0.82：AI 造词自动分级入任务白名单 ─────────────────────
 # 频率→分级的默认映射（用户 2026-11-22 认可）：
 #   高频 → 一级（入场券，宽松，不挂严格）
 #   中频 → 二级（细分，不挂严格）
 #   低频 → 三级（细分，挂严格）
-# 只填「已有一级词」的任务：给从没分过级的空任务硬塞几百词会让判定变慢，
-# 而且没有入门票就挂严格违反 label_levels 的铁律（没有入门票不许严格乱杀）。
+# V0.0.82（用户 2026-11-23 定稿）：只填**用户勾选了「让 AI 学习」的任务**
+# （task.ai_auto_learn=True）。没勾的任务一个词都不碰。勾选任务若一级为空，
+# AI 高频词自动当入门票（一级永不严格，不触发"没入门票乱杀"的铁律）。
 #
 # ⚠ 频率分布是长尾（第一名几万次、尾巴几十次），用「占峰值比例」切会让
-#   九成词挤进三级 → 严格层几百词 → 几乎每张图都被判不命中。改用**排名分位**：
-#   按 hits 从高到低排序，前 15% 进一级、接着 25% 进二级、其余进三级，
-#   并给每层设词数上限。这样各层数量可控，严格层不会爆炸。
-AUTO_LV_L1_RATIO = 0.15     # 排名前 15% → 一级（入场券）
-AUTO_LV_L2_RATIO = 0.25     # 接下来的 25% → 二级；其余 → 三级
-AUTO_LV_L1_CAP = 40         # 一级最多 40 词（入门票太多等于没有门槛）
-AUTO_LV_L2_CAP = 60         # 二级最多 60 词
-AUTO_LV_L3_CAP = 120        # 三级最多 120 词（严格层必须可控）
+#   九成词挤进严格层 → 严格层几百词 → 几乎每张图都被判不命中。改用**排名分位**：
+#   按 hits 排序后均分到若干级，每级词数可控，严格层不会爆炸。
+#
+# V0.0.94（用户 2026-11-29 明确）：级数不再写死三级，**由软件按学到的词数
+#   自动判断**。词少就少分几级、词多就多分几级，最多 20 级（底层
+#   label_levels.MAX_LEVELS 的上限），至少 2 级（要有入门票 + 一个细分层，
+#   才有「严格」的意义）。这样用户不用手填「需要几级」。
+AUTO_LV_PER_LEVEL = 25      # 每约 25 个词自动加一级
+AUTO_LV_MIN_LEVELS = 2      # 至少 2 级：一级入门票 + 至少一级细分
+AUTO_LV_MAX_LEVELS = 20     # 与 label_levels.MAX_LEVELS 对齐（底层硬上限）
+AUTO_LV_CAP_MARGIN = 6      # 每级容纳上限 = 均分数量 + 余量（留位置给用户手填词）
 AUTO_LV_ENABLED = "auto_vocab_levels_enabled"   # app_meta 开关键
 
 
@@ -664,32 +668,57 @@ def set_auto_levels_enabled(db, enabled: bool) -> None:
         LOG.warning("写自动分级开关失败: %s", e)
 
 
+def auto_level_count(total: int) -> int:
+    """按学到的词数自动判断要分几级白名单。
+
+    词越多级数越多：每约 AUTO_LV_PER_LEVEL 个词加一级；下限 2（入门票 +
+    细分层），上限 20（与底层 label_levels 对齐）。用户不必手填级数。
+    """
+    if total <= 0:
+        return AUTO_LV_MIN_LEVELS
+    return max(AUTO_LV_MIN_LEVELS,
+               min(AUTO_LV_MAX_LEVELS,
+                   (int(total) + AUTO_LV_PER_LEVEL - 1) // AUTO_LV_PER_LEVEL))
+
+
+def auto_level_caps(total: int) -> dict[int, int]:
+    """每级能装多少词：均分 + 余量，给手填词留位置。"""
+    n = auto_level_count(total)
+    per = max(1, (int(total) + n - 1) // n) + AUTO_LV_CAP_MARGIN
+    return {lv: per for lv in range(1, n + 1)}
+
+
 def _freq_to_level(rank: int, total: int) -> tuple[int, bool]:
     """按命中次数排名（0=最高频）→ (第几级, 是否挂严格)。
 
-    用排名分位而非「占峰值比例」，避免长尾分布下九成词挤进严格层。
-    高频宽松（一级入场券）、低频严格（三级细分）。
+    级数由 total 自动判断（见 auto_level_count），排名均分到各级：
+    高频在前（一级入场券、永不严格），低频在后（末级挂严格）。
     """
-    if total <= 0:
+    n = auto_level_count(total)
+    if n <= 1 or total <= 0:
         return 1, False
-    pos = float(rank) / float(total)
-    if pos < AUTO_LV_L1_RATIO:
-        return 1, False          # 一级入场券，永不严格
-    if pos < AUTO_LV_L1_RATIO + AUTO_LV_L2_RATIO:
-        return 2, False          # 二级细分，不严格
-    return 3, True               # 三级细分，挂严格
+    # 把 rank 均分到 n 级：rank 0..total-1 → 第 1..n 级
+    level = min(n, int(float(rank) * n / float(total)) + 1)
+    return level, level == n     # 只有末级（最低频）挂严格
 
 
 def auto_apply_levels(db, result: dict | None = None,
                       task_id: int | None = None) -> dict:
-    """扫描完成后按频率把 AI 词自动填进任务的白名单分级。
+    """扫描完成后按频率把 AI 词自动填进**用户勾选了「让 AI 学习」的任务**。
+
+    V0.0.82 定稿（用户 2026-11-23）：填到哪条任务由用户在任务表单里手动
+    勾选决定 —— 没勾的任务一个词都不碰。这是之前"无差别塞进所有已分级
+    任务"的关键修正。
 
     规则：
-      · 只处理「已有一级词」的任务（有入门票才谈得上细分+严格）；
-      · 用户手填/导入的词（origin=user_typed/imported）所在的层不被动；
-      · 机器词按频率归级：高频一级、中频二级、低频三级（三级挂严格）；
+      · 只处理 ``ai_auto_learn=True`` 的任务（默认全 False，老库零影响）；
+      · 用户手填/导入的词（origin=user_typed/imported）所在的词不被动；
+      · 机器词按频率归级：级数按学到的词数自动判断（每约 25 词一级，
+        最多 20 级），高频进前级、低频进末级（只有末级挂严格）；
+      · 一级为空的勾选任务，AI 高频词**自动当入门票**（一级永不严格，
+        所以不存在"没入门票就乱杀"的风险 —— 那是严格层才有的铁律）；
       · 同一词已在任一级则跳过（幂等，不重复堆词）；
-      · task_id 指定时只处理该任务，否则处理所有已分级的任务。
+      · task_id 指定时只处理该任务，否则处理所有勾选了的任务。
     """
     if not auto_levels_enabled(db):
         return {"ok": True, "enabled": False, "tasks": 0, "added": 0}
@@ -705,13 +734,13 @@ def auto_apply_levels(db, result: dict | None = None,
         return {"ok": True, "enabled": True, "tasks": 0, "added": 0}
     # 按 hits 从高到低排名（_words_of 的扫描结果一般已排序，这里再保一次）
     usable.sort(key=lambda x: -x[1])
-    caps = {1: AUTO_LV_L1_CAP, 2: AUTO_LV_L2_CAP, 3: AUTO_LV_L3_CAP}
+    caps = auto_level_caps(len(usable))
 
     from . import label_levels as _lvl
-    from .repo import (PREF_ORIGIN_USER, PREF_ORIGIN_IMPORT, _pref_origin,
+    from .repo import (PREF_ORIGIN_USER, PREF_ORIGIN_IMPORT,
                        list_tasks, get_task, save_task)
-    # 用户亲手表达过的词 = 手填白名单 + 手填/导入的口味词。这些词所在的
-    # 层级结构不自动改，避免机器覆盖人的明确意图。
+    # 用户亲手表达过的词 = 手填白名单 + 手填/导入的口味词。这些词不自动改，
+    # 避免机器覆盖人的明确意图。
     protected = set()
     state = _pref_state(db)
     for k, (origin, _w) in state.items():
@@ -719,17 +748,19 @@ def auto_apply_levels(db, result: dict | None = None,
             protected.add(k)
 
     tasks = ([get_task(db, int(task_id))] if task_id else list_tasks(db))
-    tasks = [t for t in tasks if t is not None]
+    # ★ V0.0.82 核心：只填用户勾选了「让 AI 学习」的任务。
+    tasks = [t for t in tasks
+             if t is not None and bool(getattr(t, "ai_auto_learn", False))]
     touched = added = 0
     for t in tasks:
         levels = [list(x) for x in _lvl.levels_of(t)]
-        if not levels[0]:          # 没有入门票 → 跳过（铁律）
-            continue
         stricts = list(_lvl.stricts_of(t))
         have = {str(w).strip().lower() for lv in levels for w in lv}
-        # 每层已有词数 + 本次上限 = 还能塞多少（限制严格层规模，防误杀）
-        room = {lv: max(0, caps[lv] - len(levels[lv - 1])) if lv <= len(levels)
-                else caps[lv] for lv in caps}
+        # 每层还能塞多少（上限防止严格层爆炸）；一级为空的任务从 0 开始，
+        # AI 高频词自动补上入门票。
+        room = {lv: max(0, caps[lv] - (len(levels[lv - 1])
+                                       if lv <= len(levels) else 0))
+                for lv in caps}
         changed = False
         for rank, (word, hits) in enumerate(usable):
             key = word.strip().lower()
@@ -745,9 +776,11 @@ def auto_apply_levels(db, result: dict | None = None,
             have.add(key)
             changed = True
             added += 1
-            if strict and len(stricts) < level:
-                stricts = stricts + [False] * (level - len(stricts))
-            if strict and level - 1 < len(stricts):
+            if strict:
+                # 末级挂严格：先把 stricts 补齐到该层，再置 True。
+                # 一级永不严格由 apply_levels 强制 st[0]=False 兜底。
+                while len(stricts) < level:
+                    stricts.append(False)
                 stricts[level - 1] = True
         if changed:
             _lvl.apply_levels(t, levels, stricts)

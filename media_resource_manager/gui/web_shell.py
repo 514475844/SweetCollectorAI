@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
 import threading
@@ -979,7 +980,8 @@ def _make_control_window(url: str, on_exit, app_mode: bool):
     return dlg
 
 
-def _install_tray(app, win, queue, on_quit, on_show, on_hide):
+def _install_tray(app, win, queue, on_quit, on_show, on_hide,
+                  show_label="显示主窗口", on_shortcut=None):
     """V0.0.27：给壳窗口建一个常驻托盘（能显示/隐藏/暂停/退出）。
 
     复用桌面端 ``gui.tray.build_tray``（同一套菜单与保活逻辑，不另写一份），
@@ -1007,7 +1009,8 @@ def _install_tray(app, win, queue, on_quit, on_show, on_hide):
                 pass
 
         tray = build_tray(app, on_show=on_show, on_pause=_toggle_pause,
-                          on_quit=on_quit, on_hide=on_hide)
+                          on_quit=on_quit, on_hide=on_hide,
+                          show_label=show_label, on_shortcut=on_shortcut)
         tray.show()
         return tray
     except Exception:                                  # noqa: BLE001
@@ -1044,10 +1047,14 @@ def _wake_existing(app) -> None:
         pass
 
 
-def _attach_single_instance_wakeup(app, win) -> None:
-    """第二个实例连上来 ⇒ 把窗口显示到最前（从托盘唤回）。"""
+def _attach_single_instance_wakeup(app, win, on_wake=None) -> None:
+    """第二个实例连上来 ⇒ 把界面叫出来。
+
+    V0.0.83：去掉内置窗口后没有 win 可调，改由 ``on_wake`` 回调弹系统浏览器；
+    有 win（老形态万一还在）则仍走 showNormal，老行为不变。
+    """
     srv = getattr(app, "_single_srv", None)
-    if srv is None or win is None:
+    if srv is None or (win is None and on_wake is None):
         return
 
     def _on_new_connection():
@@ -1065,12 +1072,18 @@ def _attach_single_instance_wakeup(app, win) -> None:
                     pass
         except Exception:                              # noqa: BLE001
             pass
-        try:
-            win.showNormal()
-            win.raise_()
-            win.activateWindow()
-        except Exception:                              # noqa: BLE001
-            pass
+        if on_wake is not None:
+            try:
+                on_wake()
+            except Exception:                          # noqa: BLE001
+                pass
+        elif win is not None:
+            try:
+                win.showNormal()
+                win.raise_()
+                win.activateWindow()
+            except Exception:                          # noqa: BLE001
+                pass
 
     try:
         srv.newConnection.connect(_on_new_connection)
@@ -1080,51 +1093,33 @@ def _attach_single_instance_wakeup(app, win) -> None:
 
 
 def shell_main(start_in_tray: bool = False) -> int:
-    """Web 壳主流程。返回退出码（0 正常；2 服务起不来）。
+    """V0.0.83 无壳主流程：起服务 → 弹系统默认浏览器 → 托盘保活。
 
-    窗口三档（依次尝试）：
-      ① 内置渲染内核原生窗口（标准最小化/最大化/关闭 + 托盘常驻）；
-      ② 外部 Chromium 浏览器 --app 独立窗口（关窗即退出）；
-      ③ 普通浏览器打开 + 控制小窗。
-    ``start_in_tray=True``（开机自启传的 ``--tray``）时，这一次启动不弹窗。
-    事件循环结束后完成收尾再返回——进程级硬退出由入口脚本负责
-    （r71 护栏：产品包内禁止该调用）。
+    彻底去掉 QtWebEngine 内置窗口与控制小窗（用户定稿「去掉 web 壳，启动
+    直接弹网页」）。Qt 仍保留，只为三件事：托盘图标、单实例检测、退出轮询
+    （这三者 Qt 现成且稳定，不另写一套）。
+
+    · 默认启动：webbrowser.open(url) 弹系统默认浏览器；
+    · 设置勾了「启动后最小化到托盘」或命令行 ``--tray``：不弹网页，只留托盘；
+    · 网页退出按钮 / 托盘「退出」→ quit_hook → QTimer 轮询 → _quit 完整收尾；
+    · 第二次双击程序：单实例唤醒改为「弹网页」（原来是把内置窗口叫到最前）。
+
+    返回退出码（0 正常；2 服务起不来）。进程级收尾在入口 mrm_web_app.py。
     """
-    # ⚠ QtWebEngineWidgets 必须在 QApplication 创建**之前**导入（Qt 硬性
-    # 要求，晚导入直接 abort）。先导再判断能不能用。
-    webengine_ok = False
-    if not _NO_BROWSER:
-        try:
-            import PySide6.QtWebEngineWidgets  # noqa: F401
-            webengine_ok = True
-        except Exception:                              # noqa: BLE001
-            webengine_ok = False
-
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QWidget
     from PySide6.QtCore import QTimer
+
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName("Sweet采集AI版")
     _ic = _app_icon()
     if _ic is not None:
         app.setWindowIcon(_ic)              # 任务栏/弹窗统一用软件图标
 
-    # 单实例判断必须在起服务之前：第二个实例绑 8080 会失败并弹「起不来」，
-    # 而它真正该做的是把已有窗口叫出来。
+    # 单实例判断必须在起服务之前：第二个实例绑端口会失败，它真正该做的是
+    # 让已跑着的实例把网页弹出来。
     if not _ensure_single_instance(app):
         _wake_existing(app)
         return 0
-
-    # ── 启动画面（V0.0.38）──────────────────────────────────────────
-    # 起服务要读库 / 起队列 / 拉订阅，中间几秒原来是白屏；用户原话
-    # 「我的启动窗口动画呢」。设置里「显示启动画面」关掉就完全不闪。
-    splash = None
-    if not start_in_tray:
-        try:
-            from ..config import load_config
-            if bool(getattr(load_config(), "splash_enabled", True)):
-                splash = _show_splash(app)
-        except Exception:                              # noqa: BLE001
-            splash = None
 
     ok, msg, ctx = _start_engine()
     if not ok:
@@ -1133,26 +1128,87 @@ def shell_main(start_in_tray: bool = False) -> int:
     url = ctx["server"].url.rstrip("/")
     cfg = ctx.get("cfg")
 
+    def _open_page():
+        """弹系统默认浏览器打开界面（单实例唤醒/托盘菜单共用）。"""
+        if _NO_BROWSER:
+            return
+        try:
+            webbrowser.open(url)
+        except Exception:                              # noqa: BLE001
+            pass
+
+    def _toggle_shortcut():
+        """托盘右键「创建/删除桌面快捷方式」（V0.0.89，网页管不到系统）。"""
+        try:
+            from PySide6.QtWidgets import QMessageBox
+            from .. import shortcut
+            exist, _ = shortcut.launcher_status()
+            if exist:
+                if QMessageBox.question(
+                        None, "桌面快捷方式",
+                        "桌面上已有启动器，要删除它吗？",
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                ) == QMessageBox.StandardButton.Yes:
+                    ok, out = shortcut.remove_desktop_launcher()
+                    QMessageBox.information(None, "桌面快捷方式",
+                                            "已删除桌面启动器。" if ok else str(out)[:300])
+                return
+            target = Path(sys.executable) if getattr(sys, "frozen", False) else None
+            if target is None or not target.exists():
+                QMessageBox.information(
+                    None, "桌面快捷方式",
+                    "当前不是打包运行的 exe，无法确定要指向哪个程序。\n"
+                    "请用 SweetWeb.exe 启动后再创建快捷方式。")
+                return
+            ok, out = shortcut.create_desktop_launcher(target)
+            QMessageBox.information(
+                None, "桌面快捷方式",
+                f"已创建桌面启动器：{out}" if ok else f"创建失败：{str(out)[:300]}")
+        except Exception as ex:                        # noqa: BLE001
+            try:
+                from PySide6.QtWidgets import QMessageBox
+                QMessageBox.warning(None, "桌面快捷方式", f"操作失败：{ex}")
+            except Exception:                          # noqa: BLE001
+                pass
+
     exiting = {"done": False}
-    win = None
 
     def _quit():
+        """V0.0.86 修退出卡死：走 R185 的 force_quit 有界收尾+硬退。
+
+        老实现只有一句 ``app.quit()``（软退：交回解释器 finalize）——
+        V0.0.83 去壳后实测「Web 停了、CPU 归零、进程就是不消失」，正是
+        R185 记录的老坑：只要有后台线程还活着，finalize 就不保证何时结束。
+        这里改回全产品唯一的彻底退出出口 force_quit()：它按预算依次掐
+        子进程 → 停服务/订阅/队列/关库 → 丢 onnx 会话 → 硬退进程，
+        点退出到进程消失 ≤3s。它**不返回**，后面的软退是它万一
+        被注入替身拦下时的兜底（测试路径），生产路径走不到。
+        """
         if exiting["done"]:
             return
         exiting["done"] = True
-        # 先关窗口（走正常 closeEvent，释放渲染页面），再结束事件循环。
-        # 不这样做的话隐藏中的窗口会在进程退出时被硬拆，日志里会留异常。
         try:
-            if win is not None:
-                win._mrm_quitting = True
-                win.close()
+            from types import SimpleNamespace
+            from .lifecycle import force_quit
+            # 把 ctx 的键映射成 force_quit 认识的属性名：
+            #   _web_server / _queue / db（+ _wait_bg_qthreads 可选，缺省跳过）。
+            target = SimpleNamespace(
+                _web_server=ctx.get("server"),
+                _queue=ctx.get("queue"),
+                db=ctx.get("db"),
+            )
+            force_quit(target)
         except Exception:                              # noqa: BLE001
-            pass
-        app.quit()
+            # 收尾链万一自己炸了，也不能卡在「点了退出没反应」；
+            # 退回软退 + 让入口 mrm_web_app.py 的 sys.exit 接手。
+            try:
+                _shutdown(ctx)
+            except Exception:                          # noqa: BLE001
+                pass
+            app.quit()
 
-    # V0.0.39：网页右下角那个「完全退出」——页面 POST /api/app/quit，
-    # 这里只被 set 一个 threading.Event，再在 Qt 线程里轮询后走上面同一条
-    # 退出链（收尾、关窗、停队列一步不少）。跨线程直接调 app.quit() 会炸。
+    # 网页「退出软件」按钮：POST /api/app/quit → 这里只被 set 一个 Event，
+    # 再在 Qt 线程里轮询走 _quit（跨线程直接 app.quit() 会崩，老规矩）。
     quit_evt = threading.Event()
     try:
         ctx["server"].quit_hook = quit_evt.set
@@ -1167,159 +1223,49 @@ def shell_main(start_in_tray: bool = False) -> int:
     _quit_poll.timeout.connect(_poll_quit)
     _quit_poll.start(300)
 
-    # 「启动后最小化到托盘」：只有托盘真的可用才敢藏窗口，否则叫不回来。
-    # 开机自启那条路（--tray）无论如何都藏，那是它存在的意义。
+    # 「启动后最小化到托盘」：只有托盘真的可用才敢不弹网页，否则用户什么都
+    # 看不见。开机自启（--tray）无论如何都静默，那是它存在的意义。
     start_min = bool(start_in_tray or
                      getattr(cfg, "tray_start_minimized", False))
     tray_ok = False
-    if start_min:
-        try:
-            from PySide6.QtWidgets import QSystemTrayIcon
-            tray_ok = bool(QSystemTrayIcon.isSystemTrayAvailable())
-        except Exception:                              # noqa: BLE001
-            tray_ok = False
+    try:
+        from PySide6.QtWidgets import QSystemTrayIcon
+        tray_ok = bool(QSystemTrayIcon.isSystemTrayAvailable())
+    except Exception:                                  # noqa: BLE001
+        tray_ok = False
     start_hidden = bool(start_min and tray_ok)
 
-    # ── ① 内置原生窗口 ────────────────────────────────────────────
-    mode = ""
-    if webengine_ok:
-        win, err = _open_embedded_window(url, _quit, start_hidden=start_hidden,
-                                         defer_show=(splash is not None))
-        if win is not None:
-            mode = "embedded"
-        else:
-            from ..logutil import get_logger
-            get_logger("mrm.webshell").warning("内置窗口不可用，转外部浏览器：%s", err)
+    # 托盘常驻。on_hide=None ⇒ 菜单里不出现「隐藏到托盘」（浏览器窗口不受
+    # 本程序控制，藏不了）；「显示主窗口」改名「打开网页界面」。
+    tray = _install_tray(app, None, ctx.get("queue"), _quit, _open_page,
+                         None, show_label="打开网页界面",
+                         on_shortcut=_toggle_shortcut)
 
-    if win is not None:
-        def _show_win():
-            try:
-                win.showNormal()
-                win.raise_()
-                win.activateWindow()
-            except Exception:                          # noqa: BLE001
-                pass
+    # 第二次双击程序 → 已跑实例弹网页。
+    _attach_single_instance_wakeup(app, None, on_wake=_open_page)
 
-        def _hide_win():
-            try:
-                win.hide()
-            except Exception:                          # noqa: BLE001
-                pass
+    # 没有内置窗口了，仍需要一个 QWidget 保活事件循环（不然 app.exec() 会
+    # 因为没有窗口立即返回，进程直接退出）。关最后一个窗口也不许自动退出。
+    keeper = QWidget()
+    keeper.hide()
+    app._mrm_keeper = keeper                           # 防 GC
+    try:
+        app.setQuitOnLastWindowClosed(False)
+    except Exception:                                  # noqa: BLE001
+        pass
 
-        tray = _install_tray(app, win, ctx.get("queue"), _quit,
-                             _show_win, _hide_win)
-        win._mrm_tray = tray
-        win._mrm_quitting = False
-        # V0.0.45：托盘可用 ⇒ 窗口的 ✕ 只收进托盘；托盘没建起来 ⇒ 保持
-        # 「✕ = 退出」（否则窗口一藏就既没界面也没图标，只能任务管理器杀）。
-        win._mrm_hide_to_tray = _hide_win if tray is not None else None
-
-        # 启动收尾：页面首帧出来（或最多等 4 秒）收掉启动画面，主窗口淡入。
-        def _ready():
-            if getattr(win, "_mrm_ready_done", False):
-                return
-            win._mrm_ready_done = True
-            _finish_splash(splash, win)
-
-        win._mrm_on_ready = _ready
-        if splash is None:
-            QTimer.singleShot(0, _ready)
-        else:
-            QTimer.singleShot(4000, _ready)
-        # V0.0.45：系统标题栏的 ✕ 已经改回「收进托盘」（见 _Win.closeEvent），
-        # 这里只补一条兜底与说明：托盘没建起来时窗口必须亮着，不能藏。
-        # 兜底：判定「托盘可用」但托盘其实没建起来（极少数远程会话/被系统禁用），
-        # 这时候窗口还藏着 = 既没界面也没图标，只能任务管理器杀。必须亮出来。
-        if tray is None and start_hidden:
-            try:
-                win.show()
-            except Exception:                          # noqa: BLE001
-                pass
-
-        def _balloon(title: str, text: str):
-            if tray is None:
-                return
-            try:
-                from PySide6.QtWidgets import QSystemTrayIcon
-                tray.showMessage(title, text,
-                                 QSystemTrayIcon.MessageIcon.Information, 5000)
-            except Exception:                          # noqa: BLE001
-                pass
-
-        def _balloon_once():
-            if getattr(win, "_mrm_ballooned", False):
-                return
-            win._mrm_ballooned = True
-            _balloon("Sweet采集AI版仍在后台运行",
-                     "窗口已收进托盘，采集不会中断。\n"
-                     "重新打开：单击托盘图标。\n"
-                     "彻底退出：页面右下角的「退出软件」，或右键托盘图标 → 退出")
-        win._mrm_on_hide = _balloon_once
-        _attach_single_instance_wakeup(app, win)
-
-        # 启动即进托盘：给一条气泡说明，否则用户以为没启动成功。
-        if start_hidden and tray is not None:
-            win._mrm_ballooned = True
-            _balloon("Sweet采集AI版已在后台启动",
-                     "按设置「启动后最小化到托盘」，窗口没有弹出。\n"
-                     "单击托盘图标打开主界面")
-
-    # ── ② 外部浏览器应用窗口 ──────────────────────────────────────
-    browser = None
-    if mode == "" and not _NO_BROWSER:
-        browser = _open_app_window(url)
-        if browser is not None:
-            mode = "app"
-    # ── ③ 普通打开 ───────────────────────────────────────────────
-    if mode == "":
-        webbrowser.open(url)
-    ctx["browser"] = browser
-
-    # 控制窗：②③ 形态需要"重新打开界面"的落点；① 形态窗口本身带
-    # 最小化/关闭，不再多一个小窗。
-    if mode != "embedded":
-        dlg = _make_control_window(url, _quit, mode == "app")
-
-        def _reopen():
-            if mode == "app":
-                b = _open_app_window(url)
-                if b is not None:
-                    ctx["browser"] = b
-            else:
-                webbrowser.open(url)
-        dlg._b_open.clicked.connect(_reopen)           # type: ignore[attr-defined]
-        if mode == "app":
-            dlg.show()
-            dlg.hide()      # 隐藏但存在：保活事件循环
-        else:
-            dlg.show()
-
-        # 轮询界面窗口：被用户关掉 ⇒ 控制窗亮出来并退出。
-        if mode == "app":
-            def _watch():
-                if exiting["done"]:
-                    return
-                b = ctx.get("browser")
-                if b is not None and b.poll() is not None:
-                    dlg.showNormal()
-                    dlg.raise_()
-                    _quit()
-                    return
-                QTimer.singleShot(1500, _watch)
-            QTimer.singleShot(3000, _watch)
-
-    # 回退到浏览器形态时窗口不是我们的：启动画面别一直挂着
-    if win is None and splash is not None:
-        def _drop_splash():
-            try:
-                spin = getattr(splash, "_mrm_spin_timer", None)
-                if spin is not None:
-                    try: spin.stop()
-                    except Exception: pass
-                splash.close()
-            except Exception:                          # noqa: BLE001
-                pass
-        QTimer.singleShot(1500, _drop_splash)
+    if not start_hidden:
+        _open_page()
+    elif tray is not None:
+        # 静默启动给一条气泡，否则用户以为没启动成功。
+        try:
+            from PySide6.QtWidgets import QSystemTrayIcon
+            tray.showMessage("Sweet采集AI版已在后台启动",
+                             "按设置「启动后最小化到托盘」，网页没有弹出。\n"
+                             "单击托盘图标打开网页界面",
+                             QSystemTrayIcon.MessageIcon.Information, 5000)
+        except Exception:                              # noqa: BLE001
+            pass
 
     app.exec() if hasattr(app, "exec") else app.exec_()
     _shutdown(ctx)

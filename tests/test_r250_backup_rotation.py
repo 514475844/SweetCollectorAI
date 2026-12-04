@@ -72,10 +72,14 @@ def test_ignores_non_full_backup_names():
 
 
 def test_accepts_plain_name_list():
-    """不带 size 也要能算（只有份数/天数规则时用得上）。"""
+    """不带 size 也要能算（这里只测份数规则）。
+
+    ⚠ 必须显式传 now=NOW：prune_plan 默认 days=30，不传就按真实当前时间
+    算，固定的 10 月样本会随着日期推移被天数规则误删（11-29 全量跑暴露）。
+    """
     from media_resource_manager.fullbackup import prune_plan
     names = _names(days_ago=[3, 2, 1])
-    assert prune_plan(names, keep=2) == [sorted(names)[0]]
+    assert prune_plan(names, keep=2, days=0, max_bytes=0, now=NOW) == [sorted(names)[0]]
 
 
 # ───────────────────────── 真删文件 ─────────────────────────

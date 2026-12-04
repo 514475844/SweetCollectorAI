@@ -82,7 +82,8 @@ def test_checked_empty_level1_becomes_entry_ticket(db):
     levels, stricts = lvl.levels_of(t2), lvl.stricts_of(t2)
     assert "高频词" in levels[0], "高频词应自动成一级入门票"
     assert stricts[0] is False, "一级永不严格（铁律）"
-    assert stricts[2] is True, "三级仍挂严格"
+    # V0.0.94：3 个词自动判 2 级，末级（第 2 级）挂严格
+    assert stricts[1] is True, "末级仍挂严格"
 
 
 def test_task_id_scope_still_honored(db):

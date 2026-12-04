@@ -519,7 +519,8 @@ class Lightbox(QDialog):
     def open_source_page(self):
         """用默认浏览器打开这张图的来源网页（对齐 Web 端第 30 项）。"""
         r = self.current_row()
-        u = str(r.get("source_url") or "").strip()
+        # V0.0.95：优先来源页（相册/详情网页），老库没这列才回退图片直链。
+        u = str(r.get("page_url") or r.get("source_url") or "").strip()
         if not u:
             QMessageBox.information(self, "提示", "这张图没有记录来源网址")
             return ""

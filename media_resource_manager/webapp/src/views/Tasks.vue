@@ -507,6 +507,39 @@ async function loadFindTerms() {
     if (r && r.ok) findTerms.value = r
   } catch (e) { /* 拿不到就只显示手填的词，不影响建任务 */ }
 }
+// V0.0.94：黑白名单曾用词 —— 后端 /api/words/history 早就有，网页一直没接上。
+// 与桌面端读同一个 cfg 历史池（见 webui._api_words_history），不另建数据源。
+const wordHistory = ref({ ai_labels: [], ai_labels_l2: [], ai_labels_l3: [], ai_blacklist: [] })
+const histOpen = ref(-1)
+async function loadWordHistory() {
+  try {
+    const r = await api.words()
+    if (r && r.ok && r.items) wordHistory.value = r.items
+  } catch (e) { /* 取不到就只显示手填的词，不影响建任务 */ }
+}
+// 第 1/2/3 级各读各的历史；第 4 级及以上没有独立历史键，合并展示全部白名单曾用词。
+function historyFor(i) {
+  const h = wordHistory.value || {}
+  if (i === 0) return h.ai_labels || []
+  if (i === 1) return h.ai_labels_l2 || []
+  if (i === 2) return h.ai_labels_l3 || []
+  return [...new Set([...(h.ai_labels || []), ...(h.ai_labels_l2 || []), ...(h.ai_labels_l3 || [])])]
+}
+function _mergeWords(oldText, more) {
+  const arr = splitWords(oldText)
+  for (const w of more) {
+    if (!arr.some((x) => x.toLowerCase() === String(w).toLowerCase())) arr.push(String(w))
+  }
+  return arr.join(' ')
+}
+function fillOneFromHistory(i, w) { form.ai_levels[i] = _mergeWords(form.ai_levels[i], [w]) }
+function fillAllFromHistory(i) {
+  form.ai_levels[i] = _mergeWords(form.ai_levels[i], historyFor(i))
+  histOpen.value = -1
+}
+function fillBlackFromHistory() {
+  form.ai_blacklist = _mergeWords(form.ai_blacklist, wordHistory.value.ai_blacklist || [])
+}
 const splitWords = (s) => String(s || '').split(/[\s,，、;；]+/).filter(Boolean)
 const termsHint = computed(() => {
   const typed = []
@@ -583,7 +616,9 @@ function removeLevel(i) {
 function openNew() {
   Object.assign(form, blank())
   adapterTouched.value = false     // 新建时允许按网址自动选适配器
+  histOpen.value = -1
   loadFindTerms()
+  loadWordHistory()
   dlg.value = { title: '新建任务' }
 }
 async function openEdit(t) {
@@ -624,7 +659,9 @@ async function openEdit(t) {
       ai_exclude_match_mode: row.ai_exclude_match_mode || 'any',
       ai_auto_learn: !!row.ai_auto_learn,
     })
+    histOpen.value = -1
     loadFindTerms()
+    loadWordHistory()
     dlg.value = { title: `编辑任务 #${t.id}` }
   } catch (e) { err.value = e.message }
 }
@@ -1176,15 +1213,27 @@ onUnmounted(() => {
         </div>
         <div class="f adv">
           <label>AI 主题词（白名单，可无限分级）</label>
-          <div v-for="(w, i) in form.ai_levels" :key="i" class="lv-row">
-            <span class="lv-no">{{ i === 0 ? '一级 入门票' : (i + 1) + ' 级' }}</span>
-            <input v-model="form.ai_levels[i]" type="text"
-                   :placeholder="i === 0 ? '多个词以空格分隔' : '这一级的细分词（留空 = 这级不设条件）'" />
-            <label v-if="i > 0" class="lv-strict"
-                   title="勾选后该级必须命中，否则整张图判定为不命中（可逐级设置）">
-              <input type="checkbox" v-model="form.ai_stricts[i]" /> 严格
-            </label>
-            <button v-if="i > 0" class="btn xs" title="删除该级" @click="removeLevel(i)">−</button>
+          <div v-for="(w, i) in form.ai_levels" :key="i" class="lv-block">
+            <div class="lv-row">
+              <span class="lv-no">{{ i === 0 ? '一级 入门票' : (i + 1) + ' 级' }}</span>
+              <input v-model="form.ai_levels[i]" type="text"
+                     :placeholder="i === 0 ? '多个词以空格分隔' : '这一级的细分词（留空 = 这级不设条件）'" />
+              <label v-if="i > 0" class="lv-strict"
+                     title="勾选后该级必须命中，否则整张图判定为不命中（可逐级设置）">
+                <input type="checkbox" v-model="form.ai_stricts[i]" /> 严格
+              </label>
+              <button v-if="i > 0" class="btn xs" title="删除该级" @click="removeLevel(i)">−</button>
+            </div>
+            <div class="hist-row" v-if="historyFor(i).length">
+              <button class="btn xs" type="button" @click="histOpen = histOpen === i ? -1 : i">
+                曾用词（{{ historyFor(i).length }}）
+              </button>
+              <template v-if="histOpen === i">
+                <button v-for="h in historyFor(i)" :key="h" class="hist-word"
+                        type="button" :title="'填入：' + h" @click="fillOneFromHistory(i, h)">{{ h }}</button>
+                <button class="btn xs" type="button" @click="fillAllFromHistory(i)">全部填入</button>
+              </template>
+            </div>
           </div>
           <div class="lv-actions">
             <button class="btn xs" @click="addLevel">+ 加一级</button>
@@ -1198,6 +1247,16 @@ onUnmounted(() => {
         <div class="f adv">
           <label>AI 排除词（黑名单）</label>
           <input v-model="form.ai_blacklist" type="text" placeholder="多个词用空格分隔" />
+          <div class="hist-row" v-if="(wordHistory.ai_blacklist || []).length">
+            <button class="btn xs" type="button" @click="histOpen = histOpen === -2 ? -1 : -2">
+              曾用词（{{ wordHistory.ai_blacklist.length }}）
+            </button>
+            <template v-if="histOpen === -2">
+              <button v-for="h in wordHistory.ai_blacklist" :key="h" class="hist-word"
+                      type="button" :title="'填入：' + h" @click="form.ai_blacklist = _mergeWords(form.ai_blacklist, [h])">{{ h }}</button>
+              <button class="btn xs" type="button" @click="fillBlackFromHistory()">全部填入</button>
+            </template>
+          </div>
         </div>
         <div class="f2 adv">
           <div class="f adv"><label>AI 阈值（0–1）</label>
@@ -1390,6 +1449,15 @@ textarea {
   font-size: 12px; white-space: nowrap; cursor: pointer;
 }
 .lv-actions { display: flex; gap: 10px; align-items: center; }
+/* V0.0.94：曾用词历史 —— 与桌面端同一个 cfg 池，网页这里补入口 */
+.lv-block { margin-bottom: 2px; }
+.hist-row { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin: 0 0 6px 84px; }
+.hist-word {
+  border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  border-radius: 10px; padding: 1px 7px; font-size: 11px; cursor: pointer;
+}
+.hist-word:hover { border-color: var(--brand); color: var(--brand); }
+@media (max-width: 820px) { .hist-row { margin-left: 0; } }
 /* V0.0.59：按钮尺寸已统一到全局 style.css，此处局部覆盖删除 */
 @media (max-width: 820px) {
   /* 手机上「级别名 + 输入 + 严格 + 删」挤不下，改成两行 */

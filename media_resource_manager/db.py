@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS images (
     -- （reviews→images、failed_urls→tasks、task_pages→tasks）。
     task_id       INTEGER NOT NULL,
     source_url    TEXT NOT NULL,
+    -- V0.0.95：这张图是在哪个页面发现的（相册页/详情页），与图片直链区分。
+    -- 右键「打开来源页」优先用它；老库补列默认空串 → 回退 source_url。
+    page_url      TEXT DEFAULT '',
     sha256        TEXT,
     phash         TEXT,
     width         INTEGER,
@@ -593,6 +596,9 @@ class Database:
                 "cookie": "TEXT DEFAULT ''",
             },
             "images": {
+                # V0.0.95：来源页（发现这张图的相册/详情网页），区别于图片直链。
+                # 右键「打开来源页」优先用这列；老库补列默认空串 → 回退 source_url。
+                "page_url": "TEXT DEFAULT ''",
                 # 软件「拿不准」(AI 分数在阈值附近的)图片进审核队列，拿得准的直接入库。
                 "needs_review": "INTEGER DEFAULT 0",
                 "viewed": "INTEGER DEFAULT 0",

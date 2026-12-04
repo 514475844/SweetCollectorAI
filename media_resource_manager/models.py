@@ -66,6 +66,10 @@ class ImageRecord:
     review_reason: str = ""         # V0.0.8：为什么进审核（中文，审核页直接显示）
     fmt: Optional[str] = None       # #68 图片格式（JPEG/PNG/...）
     taken_at: Optional[str] = None   # #68 拍摄时间（EXIF DateTimeOriginal）
+    # V0.0.95：发现这张图的页面地址（相册页/详情页），区别于图片直链 source_url。
+    # 右键「打开来源页」优先用它；空 = 老库或补登记，回退 source_url。
+    # 放最后（带默认值）以免破坏前面字段的位置参数顺序。
+    page_url: str = ""
 
 
 @dataclass
@@ -81,6 +85,12 @@ class TaskConfig:
     use_proxy: bool = False
     concurrency: int = 4
     max_depth: int = 3
+    # V0.0.85：抓取范围三档（替代原来反人类的「深度」数字）。
+    #   page    = 仅当前页（只抓填的那一页，不跟翻页）
+    #   gallery = 当前图集（只抓这个相册，翻页跟完，取大图）—— 默认
+    #   site    = 整站抓取（入口自动映射到分类/热门页，向外铺开）
+    # 保留 max_depth 作为 site 档的铺开层数；page/gallery 档由引擎按范围接管。
+    grab_scope: str = "gallery"
     delay: float = 1.0
     output_dir: Optional[str] = None
     auto_run: bool = False
@@ -117,6 +127,10 @@ class TaskConfig:
     #: 与 ai_label_levels 逐层对齐的严格开关：True = 这一级必须命中，
     #: 否则整张图判「不命中」（每级可单独设）。
     ai_label_strict_levels: list = field(default_factory=list)
+    # V0.0.82：**任务级**「让 AI 学习」开关（用户手动勾选）。
+    # AI 看图造的词只会按权重自动填进**勾选了本开关**的任务白名单；
+    # 没勾的任务一个词都不碰。默认关 —— 用户明确说"填到哪条任务由我勾选"。
+    ai_auto_learn: bool = False
     # 图片过滤（分辨率 + 文件大小）按任务保存：每个任务可以不一样；0=不限
     min_width: int = 0
     min_height: int = 0
