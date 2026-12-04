@@ -1,175 +1,182 @@
-# Media Resource Manager
+# Sweet 采集 AI 版
 
-本地优先、合规优先的**多级目录媒体发现与图库管理**工具。两条下载路径，自动选择：
+本地运行的**网页图片采集 + 本地 AI 筛选 + 人工审核**工具。数据、模型、偏好全部留在本机；采集下来的图进自己的图库，筛掉的可恢复，不静默删除。
 
-1. **gallery-dl（推荐主路径）**——直接调用成熟开源下载器，它已内置大量站点的多级相册发现、
-   原图挑选、重试、限速、代理、去重归档能力。我们不重复造轮子，只做编排。
-2. **自研通用采集器（降级路径）**——gallery-dl 没有提取器的自定义站点，走内置
-   BFS/DFS 递归发现 + 用户自定义适配器（CSS/XPath/正则）+ 并发断点续传下载。
+当前版本：**V0.0.95**
 
-两条路径统一汇入：**去重(SHA256+pHash) → 黑名单 → 本地AI筛选 → SQLite 落库 → 运行报告**。
+两条采集路径自动选择：
 
-> 合规底线：不绕过登录/付费墙/DRM/验证码/地理限制；不预置任何站点规则；
-> 采集前检查 robots.txt 并要求填写授权依据；AI 与去重全部本地运行，不上传数据。
+1. **gallery-dl（主路径）**——成熟开源下载器，内置大量站点的相册发现、原图挑选、重试、限速、代理、归档；本软件只做编排。
+2. **自研采集器（降级路径）**——gallery-dl 没有提取器的站点，走内置 BFS/DFS 递归发现 + 自定义适配器（CSS / XPath / 正则）+ 并发断点续传。抓取范围可选「仅当前页 / 当前图集 / 整站抓取」。
+
+两条路径汇入同一条流水线：**下载 → 排除词 → 去重(SHA256 + pHash) → 本地 AI 打分 → 入库 / 待审核 / 隔离区**。
+
+内置基础检查：采集前看 `robots.txt`，遇到 401 / 403 会暂停让你确认；不绕过登录、付费墙、DRM、验证码、地理限制；不预置任何站点规则。AI 打分、去重、审核全部本机完成，不上传图片或文字。
+
+> 这是作者自己用的工具，以开源形式发布。**软件本体开源，适配器规则不开源。** 界面文案与模型能力描述面向各类硬件（核显、入门独显、4090 / 5090 等），速度和可选精度档因人而异。
 
 ---
 
-## EXE（双击即用，不用命令行）
+## 快速开始
 
-```
-D:\Sweet采集AI版\dist\SweetWeb.exe
-```
+### Windows 桌面版（双击即用）
 
-- **双击桌面快捷方式「Sweet采集AI版」** → 打开 `SweetWeb.exe` 的内置窗口
-  网页界面（左侧导航、任务 / 图库 / 导入与导出等页面），无黑窗。
-  V0.0.36 起旧桌面 exe 已废除，交付目录里只有这一个可执行文件。
-- 也可以双击项目根目录的 **`run.bat`**（源码版启动）。
-- 桌面快捷方式在界面里一键创建：`设置 → 创建桌面快捷方式`（真 .lnk，
-  再点一次会问你是删掉还是保留）；带参数运行 `SweetWeb.exe` 可执行命令行子命令。
+下载发布包，解压后双击 **`SweetWeb.exe`**：
 
-> 完整的图文操作说明见 **[`docs/Sweet采集AI版使用文档.md`](docs/Sweet采集AI版使用文档.md)**。
+- 自动打开**系统默认浏览器**访问操作界面（V0.0.83 起去掉了内置浏览器窗口，启动更快、更省内存）。
+- 后台常驻**系统托盘**：右键可全部开始 / 全部停止 / 暂停 / 创建或删除桌面快捷方式 / 退出；双击托盘图标随时唤出网页。
+- 设置里勾「启动后最小化到托盘」（或用 `--tray` 启动）→ 开机只留托盘、不弹网页；再双击程序即弹网页。
+- 彻底退出：网页「设置」页最底部的红色卡片，两步确认；关掉浏览器窗口只是收起界面，程序仍在托盘。
+- 便携文件夹版，无安装包。整个目录拷到别的电脑就能用，任务 / 图 / 模型 / 偏好跟目录走。
 
-重新打包（改动代码后）：
+源码版可在项目根目录双击 `run.bat` 启动。
+
+完整图文说明见 [`docs/Sweet采集AI版_软件介绍.md`](docs/Sweet采集AI版_软件介绍.md) 与 [`docs/index.html`](docs/index.html)。
+
+---
+
+## 能做什么
+
+### 任务与采集
+
+- 一个任务 = 网址 + 适配器 + 保存目录 + 筛选词。网址可多个，输入时自动猜适配器。
+- **抓取范围**三档下拉：仅当前页 / 当前图集（默认）/ 整站抓取。
+- 调度：自动运行、定时（每天 `HH:MM` 或一次性 `YYYY-MM-DD HH:MM`）、允许时段（如 `22-6`）、优先级（1–9，小值先跑）、并发、每张延迟、下载限速、图片尺寸/体积过滤。
+- 任务队列状态持久化：排队 / 运行 / 暂停 / 完成 / 失败（带原因）；失败任务一键重试；同时运行任务数可调。
+- 磁盘不足、失败率过高会自动暂停，避免空跑。
+
+### 本地 AI 筛选
+
+每张图下载后用本地 **CLIP（ONNX，不需要 torch，完全离线）** 对目标词打分：
+
+- 模型已**随包捆绑**（约 154 MB），首次启动即可用，无需手动下载。
+- 达到阈值 → 入库；拿不准（阈值附近）→ 待审核；低分 → 隔离区；**没有模型时不误杀，直接放行**。
+- 阈值默认 `0.35`，可按任务「自动校准」。
+- 推理设备可选 CPU / GPU，线程数可调；显卡跑不动会自动回退 CPU，适配不同机器。
+- 除内置 CLIP 外，还支持自定义本地模型目录和 OpenAI 兼容的在线视觉 API。
+
+### AI 自己看图造词（V0.0.71 起持续增强）
+
+- 「让 AI 认识我的图库」：重新看一遍你已有的图，按画面说出词，按频率列出，你逐条勾「要 / 不要」；也可扫描整站并用 BLIP 看图说话模型或外部视觉接口造词。
+- 扫描成果**随时可停、边扫边存**，中断或重启软件都不丢。
+- 说出的词按出现频率**自动填进白名单分级**：约每 25 词加一级，至少 2 级、最多 20 级，只有末级挂严格；手工填过的词不覆盖，重复扫描不堆词。
+- 只作用于**勾了「让 AI 学习」的任务**，没勾的任务一个词都不碰。
+- 界面显示词尽量给中文；中文词送进模型时自动并送英文候选。
+- 白名单 / 黑名单都带「曾用词」，单击填入、右键删历史。
+
+### 以图搜相册 / 认脸搜相册
+
+- **以图搜相册**（V0.0.90）：选一张图 + 填一个网站网址，软件去该站翻相册，用画面哈希找出「包含这张图的相册」，给相册名和直达链接；没有相册的站点直接给命中图片的网页链接。
+- **认脸搜相册**（V0.0.91）：切到「认脸」模式，选一张有人的图，找同一个人的专门相册；换衣服换姿势也能找到。人脸模型由用户自备（安装 insightface 即可，不打包进安装包），未安装时界面给中文指引。
+
+### 图库 / 审核 / 隔离区
+
+- 图库：网格与列表两种视图，按任务 / 方向 / 分辨率 / 标签 / 站点 / 分数搜索，支持 `tag:词`、`site:域名`、`score>0.6`、`w>1000`、`-词` 等语法；收藏、批量处理、双击用系统看图器打开。
+- 审核：逐张「喜欢 / 不喜欢 / 跳过」，键盘单手操作、撤销（Ctrl+Z）、随机抽检、智能抽样；决策实时写进本地偏好模型，越用越准。
+- 隔离区：误判的图可还原回图库；删除默认先进隔离区，回收站可捞回。
+- 去重：SHA256 精确 + pHash 感知（汉明 ≤ 6）；重复时保留分辨率 / 体积最大的一张，小的进隔离区，不直接删。
+
+### 代理、导入导出与界面
+
+- **代理池**：http / https / socks5；按失败次数 → 延迟 → 优先级自动挑选，失败自动切换；健康检查，连续失败 3 次停用；密码一律打码。任务可绑定指定代理，或留空自动挑。
+- **一键导出**（V0.0.87）：采集报告、图库索引、任务配置、偏好、日志、统计勾选后打包成一个 zip；训练素材集单独保留。
+- **黑名单总览**（V0.0.88）：手工填的、看图判退学到的、图库统计出来的统一到一个视图并标清来源；运行中改动立即生效。
+- **四套皮肤**：原始 / 紫罗兰 / 现代 / 深色，即时切换并持久化；不再有单独的深色开关。
+- **桌面与网页同一套界面**：设置里开启 Web 功能后可跨设备访问，手机 / 平板自适应，支持添加到主屏幕（PWA）；必须设 Web 密码才开，默认只监听本机。
+- 托盘完成通知、崩溃取证日志。
+
+---
+
+## Docker 部署（无头服务端）
+
+提供 x86_64 与 arm64 双架构镜像：
 
 ```bash
-"$PY" -m PyInstaller build/pyinstaller.spec --noconfirm \
-      --distpath D:/c/mrm_scratch_<时间戳>/dist \
-      --workpath D:/c/mrm_scratch_<时间戳>/build
-# 构建完再 cp -r 覆盖 dist/
+mkdir -p ./data ./library ./cache
+sudo chown -R 1000:1000 ./data ./library ./cache
+docker build -t mrm:arm64 .        # 在 ARM 机器本机构建
+docker compose up -d
+curl -s http://127.0.0.1:8080/healthz   # {"ok": true}
 ```
 
-> 别在 `dist/` 原地打包：PyInstaller 的 COLLECT 会整目录删旧输出，会被系统删除守卫拦住。
+- 数据目录必须显式给 `MRM_HOME=/data`；容器内 Web 监听地址必须 `MRM_WEB_BIND=0.0.0.0`。
+- CPU / GPU / NPU 资源限制：软件内有 `MRM_PARALLEL`、`MRM_CONCURRENCY`、`MRM_AI_THREADS` 控制并发与线程；Docker 层还可用 `cpus` / `memory` / `cpuset` 硬限制，GPU / NPU 需按设备映射单独配置。
+- **发版时镜像要跟着源码重建**：Dockerfile 是拷贝源码树构建，不重建会停在旧版。
+- 完整参数、卷说明、反代与常见问题见 [`docker/README.md`](docker/README.md)。
 
 ---
 
-## 界面功能
+## 数据都存在哪
 
-**左栏（窄，Windows 风格）**：任务列表 + 运行选中 / 运行自动任务 / 暂停继续 /
-重试失败 / 刷新 / **开机自启开关** + 队列状态（运行/待跑/失败数）。
+便携版运行时数据落在软件目录下的 `data\`：
 
-**「任务」标签页**
-- **适配器下拉框**：自动列出 `rules/` 目录里已有的规则文件
-- **输出目录「浏览…」按钮**：弹目录选择器
-- **代理**：下拉选择已保存代理 + 「管理…」弹窗（增删/启停/健康检查）+「测试」按钮
-- 最大深度 / 并发 / 延迟 / **优先级** / 关键字 / 黑名单
-- **本地AI**：启用开关 + 主题词 + 阈值
-- 调度：自动运行（勾选后会被定时任务包含）
-- 新增 / 保存修改 / 删除任务
+| 内容 | 路径 |
+|---|---|
+| 主数据库 | `data\mrm.db` |
+| 配置 / Cookie | `data\config.json` / `cookies.json` |
+| 站点规则 | `data\rules\`（内置规则已编译进 exe，缺哪个自动补种） |
+| 图库图片 | 任务里配的保存目录，默认 `data\library\` |
+| 待审核 / 隔离区 | `data\review\<任务ID>\` / `data\quarantine\` |
+| 本地 AI 模型 | `data\models\`（CLIP 随包捆绑，永不清） |
+| 日志 / 崩溃取证 | `data\logs\` |
 
-**「图库」标签页**：缩略图网格、按标签/文件名/来源搜索、收藏、双击在资源管理器中定位文件。
-
-**「日志」标签页**：实时运行日志（含每个任务的下载/去重/AI过滤统计），可清空/导出。
+覆盖 exe 不会丢任务、规则、偏好和图库。
 
 ---
 
-## 代理（HTTP / HTTPS / SOCKS5）
+## 命令行
+
+带参数运行 `SweetWeb.exe` 等价于源码版 `python -m media_resource_manager`：
 
 ```bash
+SweetWeb.exe init
+SweetWeb.exe add-task --name mysite --adapter mysite --entry https://example.com/gallery --out D:/pics
+SweetWeb.exe list
+SweetWeb.exe run 1
+SweetWeb.exe dl https://example.com/gallery --out D:/pics
+SweetWeb.exe check https://example.com/gallery
 SweetWeb.exe proxy add --name office --scheme socks5 --host 127.0.0.1 --port 10808
-SweetWeb.exe proxy add --name corp --scheme http --host 10.0.0.1 --port 8080 --user bob --password secret
-SweetWeb.exe proxy list          # 密码自动打码
-SweetWeb.exe proxy check         # 连通性+延迟探测
-SweetWeb.exe proxy remove 2
+SweetWeb.exe proxy list           # 密码自动打码
+SweetWeb.exe proxy check
+SweetWeb.exe queue --concurrency 2
+SweetWeb.exe serve --interval 3600
+SweetWeb.exe autostart install | status | remove
+SweetWeb.exe export report --out report.json
+SweetWeb.exe rules list
 ```
 
-- 支持 **http / https / socks5**（httpx 不支持 socks4，会明确拒绝）
-- **多代理池**：按 失败次数 → 延迟 → 优先级 自动挑选；失败自动切换
-- **健康检查**：记录延迟与最近成功时间，连续失败 3 次自动停用
-- **按任务绑定**：任务可指定用哪个代理，或留空由池自动挑
-- 密码在日志/列表里一律打码
-
-## 任务队列
-
-- **优先级**（1-9，小=先跑）、**并发数**可配置
-- 状态持久化到数据库：排队 / 运行 / 暂停 / 完成 / 失败（含失败原因）
-- **失败队列**：失败任务不会丢，点「重试失败」一键重跑
-- 批量入队用 `submit_many`，保证优先级真实生效（逐个提交会被 worker 抢跑）
-
-```bash
-SweetWeb.exe queue --concurrency 2      # 跑所有自动任务
-SweetWeb.exe serve --interval 3600      # 后台常驻，每小时补一次队列
-```
-
-## 本地 AI（已接进采集流程）
-
-下载后的每张图都会用本地 CLIP（ONNX，**不需要 torch**，完全离线）打分：
-
-- 打分结果写入数据库 `tags` / `score` 字段
-- 达不到阈值 → **移入隔离区**（可恢复，绝不删除）
-- 没装模型时不会误判，而是完全不做筛选（保住你的下载）
-
-模型位于 `%APPDATA%\media-resource-manager\models\clip\`（154MB），
-丢失可重下：`python tools/fetch_model.py --proxy http://127.0.0.1:10808`
-
-## 审核队列 / 统计 / SSIM / 导入导出 / 深色模式
-
-- **审核标签页**：隔离区图片逐张判断——喜欢 / 不喜欢 / 跳过 / 加入黑名单；
-  决策实时写入**本地偏好模型**（按任务存权重，界面底部可看当前权重），越用越准。
-- **统计标签页**：图库张数、磁盘占用、格式分布、任务分布、**重复率**、平均AI分、
-  失败任务及原因；一键导出 JSON 报告。
-- **图库「查找相似(SSIM)」**：本地聚类相似图，每组保留最大的一张，其余进隔离区（可恢复）。
-- **导入导出**：`tasks export/import`（JSON）、`export report/metadata`（JSON/CSV）；
-  GUI 里也有对应按钮。
-- **规则版本回滚**：每次导入适配器自动存版本，`rules list` / `rules rollback --name x --version N`。
-- **深色模式**：左栏「深色模式」按钮即时切换，配置持久化。
-- **完成通知**：任务跑完托盘气泡提醒。
-- **去重策略升级**：重复时**保留分辨率/体积最大的一张**，小的进隔离区，绝不直接删。
-
-## 图标与桌面快捷方式（软件内一键创建）
-
-- 应用图标（exe/窗口/托盘）：`media_resource_manager/resources/icon.ico`——
-  **把你自己的 favicon.ico 覆盖到这个路径，重新打包即全部生效**。
-- GUI 左栏「桌面快捷方式」按钮：一键在桌面创建/删除启动器。
-  > 说明：写真正的 .lnk 需要 WScript.Shell COM（本机安全策略禁止），且 .url 对
-  > 中文路径的百分号编码解析不了，所以用的是带 `chcp 65001` 的 .bat 启动器，双击即开、无黑窗常驻。
-
-## 开机自启
-
-GUI 点「开机自启」按钮切换，或命令行：
-
-```bash
-SweetWeb.exe autostart install   # 登录时启动后台调度
-SweetWeb.exe autostart status
-SweetWeb.exe autostart remove
-```
-
-实现方式是往「启动」文件夹放一个 .bat（免管理员、免 COM）。
-> 注意：原本想用 `schtasks.exe`，但被本机安全策略列入黑名单，故改用启动文件夹方案。
+支持 `http / https / socks5` 代理（httpx 不支持 socks4，会明确拒绝）。
 
 ---
 
-## 环境
+## 技术栈
+
+Python 3.11+；PySide6（仅托盘与单实例）+ Vue 3 / Vite 网页界面；httpx（异步）、BeautifulSoup4、lxml、PyYAML；CLIP ONNX + onnxruntime（本地推理，不需 torch）、可选 insightface；Pillow、imagehash；SQLite；PyInstaller（one-folder 便携版）。
+
+---
+
+## 测试
 
 ```bash
-PY=<你的Python解释器路径>
+"$PY" -m pytest -q                 # 全量回归，含各版本护栏
+"$PY" tools/selfcheck.py           # 界面 / 流程自检
+"$PY" tools/smoke.py               # 发现 → 下载 → 去重 → 落库
+"$PY" tools/test_queue.py          # 队列优先级 / 并发
+"$PY" tools/test_ai.py            # AI 打分 / 阈值路由
+"$PY" tools/diag_gallery_issues.py # 图库体检（只读）
 ```
 
-已装：gallery-dl 1.32.13、Pillow、imagehash、scipy、opencv 5.0、onnxruntime 1.30、
-tokenizers、numpy、PySide6 6.11.2、httpx、bs4、lxml、PyYAML、loguru、socksio、pytest。
+`tools/validate_adapters.py` 等联网脚本需要可用代理才能跑。
 
-> 本机 pip 默认清华源不可用，直连官方源仅 ~23 kB/s。**加代理后 ~7 MB/s**：
-> `"$PY" -m pip install -i https://pypi.org/simple --proxy http://127.0.0.1:10808 <包名>`
+---
 
-## 验证
+## 已知边界
 
-```bash
-"$PY" -m pytest -q                    # 145 passed
-"$PY" tools/selfcheck.py              # 12 项界面/流程自检
-"$PY" tools/verify_stream.py          # 流式下载端到端
-"$PY" tools/smoke.py                  # 多级发现→下载→去重→落库 → PASS
-"$PY" tools/test_queue.py             # 队列：优先级/并发/双任务 → PASS
-"$PY" tools/test_ai.py                # AI：打标签 + 阈值路由
-"$PY" tools/diag_gallery_issues.py    # 图库体检（只读）
-```
+- 便携文件夹版，无安装包。
+- 抓取受站点结构、登录、限速影响；站点改版后需更新适配器。以图/认脸搜相册依赖目标站有相册结构，认脸需自备模型。
+- 同一任务主题词不要填进排除词；网址请用完整 `https://` 开头。
+- 软件按作者自用需求演进，不做面向公开分发的合规工程化（域名策略引擎、审计证据链、授权依据必填等）；既有的 robots 检查与 401 / 403 暂停保留现状。
 
-> `tools/validate_adapters.py`、`tools/check_pictoa_regression.py` 需要**联网 + 代理**
-> （`http://127.0.0.1:10808`）；代理没开会直接连不上，这不是代码问题。
+## 许可
 
-## 已知限制
-
-- 无安装包（本机没装 Inno Setup），为便携文件夹版。
-- CLIP 模型未打进 exe，依赖 `%APPDATA%` 里那份。
-- 窗口固定大小、不可最大化/不可缩放、分隔条禁拖（刻意设计，防误拖）。
-- 任务表单里的「关键词 / 黑名单」输入框已移除，改用「本地AI 主题词 / 排除词」；
-  旧数据里的 `keywords` / `blacklist` 仍被引擎读取，导入老任务时注意。
-- 尚未做：统计仪表盘的 ETA / 失败原因分类、Web UI。
+软件本体开源（见 `LICENSE`）；适配器规则文件不随开源发布。
